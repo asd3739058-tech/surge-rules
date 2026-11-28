@@ -1,5 +1,5 @@
 #!name=哔哩主题 (BiliTheme)
-#!version=20261128.4
+#!version=20261128.5
 #!desc=B站装扮商城详情页原生衣服图标一键注入主题皮肤。进入官方装扮商城或盲盒活动卡池，点击顶栏右上角衣服图标即可一键注入主题皮肤、加载动画、开屏画面与空间头图，重启哔哩哔哩生效。
 #!author=chaoscard
 #!homepage=https://github.com/chaoscard/bili-theme
@@ -19,9 +19,12 @@
 # - [Rule] 里那条 QUIC 拦截是特意留的：逼 B 站走 TCP，这样 Surge 才能 MITM 抓包；QUIC 抓不到，主题就注不进去。
 # - 2026-11-28 15:22 循环问题续：点顶栏衣服图标跳回商城首页（from=garb_detail），因为顶栏是 App 原生导航栏，
 #   网页 JS 拦不到。已在响应脚本里加右下角悬浮“👕 注入主题”按钮 + localStorage 兜底，pattern 增加 h5/mall/home。
-# - 2026-11-28 15:24 悬浮按钮没出现：流量证实详情页请求带 If-None-Match，服务器回 304 空体，响应脚本
-#   “Script skipped modification”，页面用的旧缓存。新增哔哩主题防缓存请求脚本给 H5 页 URL 加 bt_nocache=1
-#   参数击穿缓存；响应脚本 URL 加 ?v= 参数，避免 Surge 用缓存的旧脚本。
+# - 2026-11-28 16:15 找到真正根因：响应脚本的 $done 写法是 Loon 格式
+#   $done({response:{status,headers,body}})，Surge 的 http-response 只认扁平格式
+#   $done({status,headers,body}) / $done({body})，传 response 键会被直接忽略——
+#   所以流量里显示“Response is modified by script”，实际 body 原样下发，页面里根本没有注入代码，
+#   按钮当然出不来。已在 bili-response.js v3.2.14 里改成：只在 Loon 用 {response}，其余平台用扁平格式；
+#   脚本 URL 加 ?v=20261128c，逼 Surge 重新下载新脚本。
 
 [Rule]
 # 阻断 B 站的 QUIC (HTTP/3) UDP 流量，强制回退到 Surge 可以抓包的 TCP 流量
@@ -35,7 +38,7 @@ AND,((PROTOCOL,UDP),(DEST-PORT,443),(DOMAIN-SUFFIX,bilibili.com)),REJECT-NO-DROP
 哔哩主题防缓存 = type=http-request,pattern=^https://www\.bilibili\.com/h5/mall/(digital-card/home|suit/detail|home),script-path=https://raw.githubusercontent.com/asd3739058-tech/surge-rules/refs/heads/main/bili-nocache.js
 
 # 响应改写：商城详情页注入衣服图标接管 + 主题皮肤/空间头图/开屏画面注入
-哔哩主题响应 = type=http-response,pattern=^https://(www\.bilibili\.com/h5/mall/(digital-card/home|suit/detail|home)|app\.bilibili\.com/x/(resource/show/skin|v2/(space|splash/brand/list))),requires-body=true,max-size=3145728,argument="spaceBg={{{spaceBg}}},splashBg={{{splashBg}}}",script-path=https://raw.githubusercontent.com/asd3739058-tech/surge-rules/refs/heads/main/bili-response.js?v=20261128b
+哔哩主题响应 = type=http-response,pattern=^https://(www\.bilibili\.com/h5/mall/(digital-card/home|suit/detail|home)|app\.bilibili\.com/x/(resource/show/skin|v2/(space|splash/brand/list))),requires-body=true,max-size=3145728,argument="spaceBg={{{spaceBg}}},splashBg={{{splashBg}}}",script-path=https://raw.githubusercontent.com/asd3739058-tech/surge-rules/refs/heads/main/bili-response.js?v=20261128c
 
 [Header Rewrite]
 # 删掉条件请求头，逼服务器回完整 200 HTML 而不是 304 空体，否则响应脚本拿不到页面、注入进不了缓存。
