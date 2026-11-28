@@ -14,7 +14,7 @@
  *
  * MITM hostname: app.bilibili.com, www.bilibili.com
  */
-const VERSION = "3.2.13";
+const VERSION = "3.2.14";
 const STORAGE_ROOT = "BiliTheme";
 let modified = false;
 
@@ -1072,8 +1072,10 @@ async function injectSplashResponse(data, skinConfig) {
 				const headers = $response.headers || {};
 				headers["content-type"] = "text/html; charset=utf-8";
 				delete headers["content-length"];
-				if ($app === "Quantumult X") $done({ status: $response.status || 200, headers, body: mod });
-				else $done({ response: { status: $response.status || 200, headers, body: mod } });
+				// Surge/QX/Stash 的 http-response 只能用扁平 $done({status,headers,body})，
+				// $done({response:{...}}) 只在 Loon 里有效，Surge 会直接忽略 body（只记 modified）
+				if ($app === "Loon") $done({ response: { status: $response.status || 200, headers, body: mod } });
+				else $done({ status: $response.status || 200, headers, body: mod });
 				return;
 			}
 		}
@@ -1113,8 +1115,8 @@ async function injectSplashResponse(data, skinConfig) {
 
 	if (modified) {
 		const body = JSON.stringify(data);
-		if ($app === "Quantumult X") $done({ body });
-		else $done({ response: { body } });
+		if ($app === "Loon") $done({ response: { body } });
+		else $done({ body });
 	} else {
 		$done({});
 	}
