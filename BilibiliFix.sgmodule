@@ -5,7 +5,7 @@
 #!icon=https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/bilibili_app.png
 #!category=Bilibili
 #!system=ios
-#!arguments=sponsorBlock:true,displayUpList:auto,purifyComment:true,optimizeRequest:true,VIP:false,Authorization:,UserAgent:,logLevel:error
+#!arguments=sponsorBlock:true,displayUpList:auto,purifyComment:true,optimizeRequest:true,VIP:false,Authorization,UserAgent,logLevel:error
 #!arguments-desc=参数在 Surge 里是文本框：开关填 true/false；displayUpList 填 auto/show/hide；logLevel 填 error/warn/info/debug/off；VIP 需先填 Authorization 凭证。Sparkle 脚本会把 argument 当 JSON 字符串解析。
 # 原 Loon 插件：https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/BilibiliFix.plugin
 # 转换说明（2026-11-28，Surge iOS 6.0.1）：
