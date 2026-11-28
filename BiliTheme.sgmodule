@@ -16,6 +16,11 @@
 # - 上游 chaoscard/bili-theme 的 dist 直链目前已经 404，所以脚本继续用你自己仓库里的 bili-api.js / bili-response.js，
 #   不要改回上游地址。
 # - [Rule] 里那条 QUIC 拦截是特意留的：逼 B 站走 TCP，这样 Surge 才能 MITM 抓包；QUIC 抓不到，主题就注不进去。
+# - 2026-11-28 15:22 循环问题续：点顶栏衣服图标跳回商城首页（from=garb_detail），因为顶栏是 App 原生导航栏，
+#   网页 JS 拦不到。已在响应脚本里加右下角悬浮“👕 注入主题”按钮 + localStorage 兜底，pattern 增加 h5/mall/home。
+# - 2026-11-28 15:24 悬浮按钮没出现：流量证实详情页请求带 If-None-Match，服务器回 304 空体，响应脚本
+#   “Script skipped modification”，页面用的旧缓存。新增哔哩主题防缓存请求脚本给 H5 页 URL 加 bt_nocache=1
+#   参数击穿缓存；响应脚本 URL 加 ?v= 参数，避免 Surge 用缓存的旧脚本。
 
 [Rule]
 # 阻断 B 站的 QUIC (HTTP/3) UDP 流量，强制回退到 Surge 可以抓包的 TCP 流量
@@ -25,8 +30,11 @@ AND,((PROTOCOL,UDP),(DEST-PORT,443),(DOMAIN-SUFFIX,bilibili.com)),REJECT-NO-DROP
 # 主题配置持久化 API：商城页里注入的 JS 点衣服图标后，会 POST 到这个本地接口保存选中的主题
 哔哩主题API = type=http-request,pattern=^https://app\.bilibili\.com/settings/theme/api/(select|config),requires-body=true,max-size=3145728,script-path=https://raw.githubusercontent.com/asd3739058-tech/surge-rules/refs/heads/main/bili-api.js
 
+# 商城 H5 页防缓存：去掉旧缓存键，逼服务器回完整 200 HTML 再注入（见 bili-nocache.js）
+哔哩主题防缓存 = type=http-request,pattern=^https://www\.bilibili\.com/h5/mall/(digital-card/home|suit/detail|home),script-path=https://raw.githubusercontent.com/asd3739058-tech/surge-rules/refs/heads/main/bili-nocache.js
+
 # 响应改写：商城详情页注入衣服图标接管 + 主题皮肤/空间头图/开屏画面注入
-哔哩主题响应 = type=http-response,pattern=^https://(www\.bilibili\.com/h5/mall/(digital-card/home|suit/detail|home)|app\.bilibili\.com/x/(resource/show/skin|v2/(space|splash/brand/list))),requires-body=true,max-size=3145728,argument="spaceBg={{{spaceBg}}},splashBg={{{splashBg}}}",script-path=https://raw.githubusercontent.com/asd3739058-tech/surge-rules/refs/heads/main/bili-response.js
+哔哩主题响应 = type=http-response,pattern=^https://(www\.bilibili\.com/h5/mall/(digital-card/home|suit/detail|home)|app\.bilibili\.com/x/(resource/show/skin|v2/(space|splash/brand/list))),requires-body=true,max-size=3145728,argument="spaceBg={{{spaceBg}}},splashBg={{{splashBg}}}",script-path=https://raw.githubusercontent.com/asd3739058-tech/surge-rules/refs/heads/main/bili-response.js?v=20261128b
 
 [MITM]
 hostname = %APPEND% app.bilibili.com, www.bilibili.com
