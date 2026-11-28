@@ -4,7 +4,7 @@
  * 哔哩主题 — 官方装扮商城详情页原生衣服图标一键注入（三端通用）
  *
  * 拦截范围:
- *   www.bilibili.com/h5/mall/(digital-card/home|suit/detail) → 原生衣服图标接管与注入
+ *   www.bilibili.com/h5/mall/(digital-card/home|suit/detail|home) → 原生衣服图标接管与注入
  *   app.bilibili.com/x/resource/show/skin                   → 注入主题皮肤 + 加载动画
  *   app.bilibili.com/x/v2/space                             → 注入个人空间头图
  *   app.bilibili.com/x/v2/splash/brand/list                 → 注入开屏画面装扮
@@ -14,7 +14,7 @@
  *
  * MITM hostname: app.bilibili.com, www.bilibili.com
  */
-const VERSION = "3.2.12";
+const VERSION = "3.2.13";
 const STORAGE_ROOT = "BiliTheme";
 let modified = false;
 
@@ -202,6 +202,9 @@ if(window.__biliThemeInjected)return;
 window.__biliThemeInjected=true;
 var cur=null;
 var curActiveLotteryId=null;
+/* Surge 修复 2026-11-28：把当前套装也存一份到 localStorage，点顶栏原生图标跳走、页面重载后还能靠它找回，不用重新进详情页 */
+function saveCur(c){try{if(c&&c.item_id)localStorage.setItem("BiliTheme_cur",JSON.stringify(c));}catch(e){}}
+function loadCur(){try{var s=localStorage.getItem("BiliTheme_cur");return s?JSON.parse(s):null;}catch(e){return null;}}
 function toast(title,name,tip){
   var t=document.getElementById("btToast");var tt=document.getElementById("btToastTitle");var tn=document.getElementById("btToastName");var tp=document.getElementById("btToastTip");
   if(!t||!tt)return;
@@ -248,6 +251,7 @@ if(typeof _f==="function"){
               cover:(d.properties&&d.properties.image_cover)||(sk&&sk.properties&&sk.properties.image_cover)||"",
               splashes:splashes.length>0?splashes:null
             };
+            saveCur(cur);
           }
         }).catch(function(){})
       }
@@ -433,10 +437,15 @@ async function handleInject(){
           splashes:splashes.length>0?splashes:null
         };
         cur=suit;
+        saveCur(cur);
       }catch(err){}
     }
   }else if(cur){
     suit=cur;
+  }
+  if(!suit){
+    var lc=loadCur();
+    if(lc&&lc.item_id)suit=lc;
   }
   if(!suit||!suit.item_id){toast("未检测到可注入主题","");return}
   toast("正在注入装扮与预热缓存…","👕「"+suit.name+"」");
@@ -508,6 +517,18 @@ var _tm=setInterval(function(){
 },150);
 window.addEventListener("scroll",updateOverlay,{passive:true});
 window.addEventListener("resize",updateOverlay);
+
+/* Surge 修复 2026-11-28：顶栏衣服图标可能是 App 原生导航栏，网页里的 JS 拦不到，点它会直接跳回商城。
+   所以在页面右下角再加一个悬浮注入按钮，点它直接走 handleInject，不依赖顶栏图标。 */
+(function addFloatBtn(){
+  if(document.getElementById("btInjectBtn"))return;
+  var b=document.createElement("div");
+  b.id="btInjectBtn";
+  b.textContent="👕 注入主题";
+  b.style.cssText="position:fixed;right:16px;bottom:120px;z-index:9999999;padding:10px 14px;border-radius:999px;background:rgba(251,114,153,0.95);color:#fff;font-size:14px;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,0.25);cursor:pointer;-webkit-tap-highlight-color:transparent;";
+  b.addEventListener("click",function(e){e.stopPropagation();e.preventDefault();handleInject();});
+  (document.body||document.documentElement).appendChild(b);
+})();
 
 function isTshirtHit(e){
   var el=e.target;
@@ -1042,7 +1063,7 @@ async function injectSplashResponse(data, skinConfig) {
 	const settings = getSettings();
 
 	/* 1. 官方装扮商城详情页 HTML 注入（衣服图标接管 + 双行 Toast） */
-	if (u.hostname === "www.bilibili.com" && (path.includes("/h5/mall/digital-card/home") || path.includes("/h5/mall/suit/detail"))) {
+	if (u.hostname === "www.bilibili.com" && (path.includes("/h5/mall/digital-card/home") || path.includes("/h5/mall/suit/detail") || path.includes("/h5/mall/home"))) {
 		const raw = typeof $response.body === "string" ? $response.body : "";
 		if (raw) {
 			const mod = injectDetailHtml(raw);
