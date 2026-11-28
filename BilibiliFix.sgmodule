@@ -1,5 +1,5 @@
 #!name=哔哩哔哩 𝕏
-#!version=20261128.4
+#!version=20261128.5
 #!desc=[白B专用] 哔哩哔哩增强版：包含SponsorBlock空降助手、新版gRPC卡片分区与多级子分类优化(含港澳台及快捷访问)、扫码登录原生签名修复、新版多Tab分类收藏升级、1080P高码率画质解锁、大会员凭证解锁。由 Loon 插件 BilibiliFix.plugin v2.8.3 转换而来。
 #!author=TomCatXue
 #!homepage=https://github.com/TomCatXue/MyCookieCenter
@@ -37,10 +37,13 @@
 #   App 还是显示加载骨架。关掉整个模块时简介评论能出来，所以响应脚本对 View/MainList 的改写在 Surge 下也有问题（它改 PlayView
 #   解锁画质是正常的）。修复：响应脚本的 pattern 里删掉 View 和 MainList，只留 PlayView/PlayViewUnite 等画质相关的口，
 #   ViewProgress/RelatesFeed/AIRelateAsync 留着。版本升到 20261128.2。
-# - 注意（2026-11-28 19:56）：v20261128.3（照 Loon 插件原样转回、把 View/MainList 加回来那版）在 Leo 的白色国际版上不行，
-#   已废弃，换回优化版。v20261128.4 = v20261128.2 的优化内容重新发布（版本号抬高一级是为了让 Surge 认得出这是新版）：
-#   ProtoBuf Request（View/MainList）仍不装，响应脚本 pattern 里仍不含 View/MainList，简介评论正常；画质解锁（PlayViewUnite）
-#   不受影响。大会员凭证注入仍没加。
+# - 注意（2026-11-28 20:31）：按 Leo 要求，从 Loon 插件原文件重新转了一版 Surge 格式（v20261128.5），并已修好简介评论刷不出来的问题。
+#   修法：不装 ProtoBuf Request（View/MainList）请求脚本，响应脚本 pattern 里也不含 View/MainList。原因：这两个脚本在 Surge 下会把
+#   简介（View）和评论（MainList）搞坏——请求脚本用 $httpClient 自拉上游再以 $done({response}) 假响应返回，Surge 对二进制 protobuf 假响应
+#   处理有问题，App 拿到空包（实测 inBytes=0）；响应脚本改写 View/MainList 后 MainList 从 32KB 缩到 3KB，App 卡在骨架屏。去掉这两处后
+#   View/MainList 走原生请求，简介评论正常。画质解锁（PlayViewUnite）和空降助手（DmSegMobile）不受影响，仍在。大会员凭证注入仍没加
+#   （Surge 下读不到凭证且会弹通知；没有真大会员 Authorization，60 帧/4K/1080P+ 服务器都不会真给流，菜单里能看见不等于能播）。
+#   v20261128.3（原样转回那版）已废弃；v20261128.4 内容与本版相同，只是版本号不同。
 
 [Rule]
 # 空降助手服务器 (必须走代理以防连接超时)
