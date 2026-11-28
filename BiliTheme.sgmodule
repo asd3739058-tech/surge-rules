@@ -1,5 +1,5 @@
 #!name=哔哩主题 (BiliTheme)
-#!version=20261128.3
+#!version=20261128.4
 #!desc=B站装扮商城详情页原生衣服图标一键注入主题皮肤。进入官方装扮商城或盲盒活动卡池，点击顶栏右上角衣服图标即可一键注入主题皮肤、加载动画、开屏画面与空间头图，重启哔哩哔哩生效。
 #!author=chaoscard
 #!homepage=https://github.com/chaoscard/bili-theme
@@ -36,6 +36,12 @@ AND,((PROTOCOL,UDP),(DEST-PORT,443),(DOMAIN-SUFFIX,bilibili.com)),REJECT-NO-DROP
 
 # 响应改写：商城详情页注入衣服图标接管 + 主题皮肤/空间头图/开屏画面注入
 哔哩主题响应 = type=http-response,pattern=^https://(www\.bilibili\.com/h5/mall/(digital-card/home|suit/detail|home)|app\.bilibili\.com/x/(resource/show/skin|v2/(space|splash/brand/list))),requires-body=true,max-size=3145728,argument="spaceBg={{{spaceBg}}},splashBg={{{splashBg}}}",script-path=https://raw.githubusercontent.com/asd3739058-tech/surge-rules/refs/heads/main/bili-response.js?v=20261128b
+
+[Header Rewrite]
+# 删掉条件请求头，逼服务器回完整 200 HTML 而不是 304 空体，否则响应脚本拿不到页面、注入进不了缓存。
+# 只加 URL 参数不够：B 站的 ETag 是按内容算的，If-None-Match 还在就会继续 304（2026-11-28 15:33 实测）。
+http-request ^https://www\.bilibili\.com/h5/mall/(digital-card/home|suit/detail|home) header-del If-None-Match
+http-request ^https://www\.bilibili\.com/h5/mall/(digital-card/home|suit/detail|home) header-del If-Modified-Since
 
 [MITM]
 hostname = %APPEND% app.bilibili.com, www.bilibili.com
