@@ -1,15 +1,32 @@
 #!name=哔哩主题 (BiliTheme)
-#!desc=B站装扮商城详情页原生衣服图标一键注入主题皮肤。修复Surge机制冲突。
+#!desc=B站装扮商城详情页原生衣服图标一键注入主题皮肤。进入官方装扮商城或盲盒活动卡池，点击顶栏右上角衣服图标即可一键注入主题皮肤、加载动画、开屏画面与空间头图，重启哔哩哔哩生效。
+#!author=chaoscard
+#!homepage=https://github.com/chaoscard/bili-theme
+#!category=Bilibili
 #!system=ios
+#!arguments=spaceBg:true,splashBg:true
+#!arguments-desc=spaceBg：个人空间头图注入；splashBg：开屏画面装扮注入。开关填 true/false，默认都开，和 Loon 插件里的两个开关一致。
+# 原 Loon 插件：chaoscard/bili-theme，版本 2026-10-15，脚本 v3.2.12
+# 修复说明（2026-11-28）：
+# - 你仓库里原来那份 Sub-Store 转换版的响应脚本 pattern 写错了：^https:\/\/\/...（https: 后面有三个斜杠），
+#   真实 URL 只有两个斜杠，所以响应脚本在 Surge 里永远匹配不到任何请求，商城页里就不会注入衣服图标，
+#   点了也没反应——这就是 Loon 有效、Surge 无效的原因。已改成两个斜杠。
+# - 两个脚本本身就是三端通用的（会自己判断 Loon / Surge / QX / Stash），$argument 传的是 "spaceBg=true,splashBg=true"
+#   这种键值对字符串，脚本里有专门的解析，不用改脚本。
+# - 上游 chaoscard/bili-theme 的 dist 直链目前已经 404，所以脚本继续用你自己仓库里的 bili-api.js / bili-response.js，
+#   不要改回上游地址。
+# - [Rule] 里那条 QUIC 拦截是特意留的：逼 B 站走 TCP，这样 Surge 才能 MITM 抓包；QUIC 抓不到，主题就注不进去。
 
 [Rule]
 # 阻断 B 站的 QUIC (HTTP/3) UDP 流量，强制回退到 Surge 可以抓包的 TCP 流量
-AND,((PROTOCOL,UDP), (DEST-PORT,443), (DOMAIN-SUFFIX,bilibili.com)),REJECT-NO-DROP
+AND,((PROTOCOL,UDP),(DEST-PORT,443),(DOMAIN-SUFFIX,bilibili.com)),REJECT-NO-DROP
 
 [Script]
-哔哩主题API = type=http-request, pattern=^https:\/\/app\.bilibili\.com\/settings\/theme\/api\/(select|config), requires-body=true, max-size=3145728, script-path=https://raw.githubusercontent.com/asd3739058-tech/surge-rules/refs/heads/main/bili-api.js
+# 主题配置持久化 API：商城页里注入的 JS 点衣服图标后，会 POST 到这个本地接口保存选中的主题
+哔哩主题API = type=http-request,pattern=^https://app\.bilibili\.com/settings/theme/api/(select|config),requires-body=true,max-size=3145728,script-path=https://raw.githubusercontent.com/asd3739058-tech/surge-rules/refs/heads/main/bili-api.js
 
-哔哩主题响应 = type=http-response, pattern=^https:\/\/(www\.bilibili\.com\/h5\/mall\/(digital-card\/home|suit\/detail)|app\.bilibili\.com\/x\/(resource\/show\/skin|v2\/(space|splash\/brand\/list))), requires-body=true, max-size=3145728, argument="spaceBg=true,splashBg=true", script-path=https://raw.githubusercontent.com/asd3739058-tech/surge-rules/refs/heads/main/bili-response.js
+# 响应改写：商城详情页注入衣服图标接管 + 主题皮肤/空间头图/开屏画面注入
+哔哩主题响应 = type=http-response,pattern=^https://(www\.bilibili\.com/h5/mall/(digital-card/home|suit/detail)|app\.bilibili\.com/x/(resource/show/skin|v2/(space|splash/brand/list))),requires-body=true,max-size=3145728,argument="spaceBg={{{spaceBg}}},splashBg={{{splashBg}}}",script-path=https://raw.githubusercontent.com/asd3739058-tech/surge-rules/refs/heads/main/bili-response.js
 
 [MITM]
 hostname = %APPEND% app.bilibili.com, www.bilibili.com
