@@ -1,1 +1,38 @@
-Ly8gQmlsaWJpbGkgTW9kdWxlL0xpc3Qg6K+K5pat6ISa5pys77yI5Li05pe277yJ77ya5oqT6L+b5bqm5p2h5qCH6K+G55qE5o6l5Y+jCi8vIOaLpuaIqiBiaWxpYmlsaS5hcHAucmVzb3VyY2UudjEuTW9kdWxlL0xpc3Qg55qE5ZON5bqU77yM5oqK6YeM6Z2i55qEIFVSTCDmjJHlh7rmnaXpgJrov4fpgJrnn6Xlj5Hlh7rmnaXvvIwKLy8g55So5p2l56Gu6K6k6L+b5bqm5p2h5qCH6K+G77yIdGh1bWLvvInnmoTlm77niYflnLDlnYDlkozlrZfmrrXlnKjlk6rjgIIKLy8g55So5a6M5bCx5Yig77yM5LiN5Y+C5LiO5Lu75L2V5L+u5pS544CCCihmdW5jdGlvbiAoKSB7CiAgdHJ5IHsKICAgIHZhciBib2R5ID0gJHJlc3BvbnNlLmJvZHk7CiAgICBpZiAoIWJvZHkpIHsKICAgICAgJG5vdGlmaWNhdGlvbi5wb3N0KCdNb2R1bGUvTGlzdCcsICdubyBib2R5JywgJycpOwogICAgICAkZG9uZSh7fSk7CiAgICAgIHJldHVybjsKICAgIH0KICAgIC8vIGJvZHkg5ZyoIGJpbmFyeS1ib2R5LW1vZGUg5LiL5pivIExhdGluLTEg5a2X56ym5Liy77yM55u05o6l5b2T5a2X56ym5Liy5omrIFVSTAogICAgdmFyIHN0ciA9IFN0cmluZyhib2R5KTsKICAgIHZhciByZSA9IC9odHRwcz86XC9cL1teXHMiJ1xcXHgwMC1ceDFGXSsvZzsKICAgIHZhciB1cmxzID0gc3RyLm1hdGNoKHJlKSB8fCBbXTsKICAgIC8vIOWPqueVmei3n+i/m+W6puadoS/oo4Xmia4v5Zu+54mH55u45YWz55qECiAgICB2YXIga2V5cyA9IFsncHJvZ3Jlc3MnLCAnYmFyJywgJ3RodW1iJywgJ2ljb24nLCAnZ2FyYicsICdzdWl0JywgJ3NraW4nLCAncGxheWVyJywgJzIyMzMnLCAnYmlsaSddOwogICAgdmFyIGhpdCA9IFtdOwogICAgZm9yICh2YXIgaSA9IDA7IGkgPCB1cmxzLmxlbmd0aDsgaSsrKSB7CiAgICAgIHZhciBsb3cgPSB1cmxzW2ldLnRvTG93ZXJDYXNlKCk7CiAgICAgIGZvciAodmFyIGogPSAwOyBqIDwga2V5cy5sZW5ndGg7IGorKykgewogICAgICAgIGlmIChsb3cuaW5kZXhPZihrZXlzW2pdKSAhPT0gLTEpIHsgaGl0LnB1c2godXJsc1tpXSk7IGJyZWFrOyB9CiAgICAgIH0KICAgIH0KICAgIC8vIOWOu+mHjQogICAgdmFyIHVuaXEgPSBbXTsKICAgIHZhciBzZWVuID0ge307CiAgICBmb3IgKHZhciBrID0gMDsgayA8IGhpdC5sZW5ndGg7IGsrKykgewogICAgICBpZiAoIXNlZW5baGl0W2tdXSkgeyBzZWVuW2hpdFtrXV0gPSAxOyB1bmlxLnB1c2goaGl0W2tdKTsgfQogICAgfQogICAgdmFyIG1zZyA9ICd0b3RhbD0nICsgdXJscy5sZW5ndGggKyAnIGhpdD0nICsgdW5pcS5sZW5ndGggKyAnXG4nICsgdW5pcS5zbGljZSgwLCA4KS5qb2luKCdcbicpOwogICAgJG5vdGlmaWNhdGlvbi5wb3N0KCdNb2R1bGUvTGlzdCcsICdVUkxzICcgKyB1bmlxLmxlbmd0aCArICcvJyArIHVybHMubGVuZ3RoLCBtc2cpOwogIH0gY2F0Y2ggKGUpIHsKICAgICRub3RpZmljYXRpb24ucG9zdCgnTW9kdWxlL0xpc3QnLCAnZXJyb3InLCBTdHJpbmcoZSAmJiBlLm1lc3NhZ2UgfHwgZSkpOwogIH0KICAkZG9uZSh7fSk7Cn0pKCk7Cg==
+// Bilibili Module/List 诊断脚本（临时）：抓进度条标识的接口
+// 拦截 bilibili.app.resource.v1.Module/List 的响应，把里面的 URL 挑出来通过通知发出来，
+// 用来确认进度条标识（thumb）的图片地址和字段在哪。
+// 用完就删，不参与任何修改。
+(function () {
+  try {
+    var body = $response.body;
+    if (!body) {
+      $notification.post('Module/List', 'no body', '');
+      $done({});
+      return;
+    }
+    // body 在 binary-body-mode 下是 Latin-1 字符串，直接当字符串扫 URL
+    var str = String(body);
+    var re = /https?:\/\/[^\s"'\\\x00-\x1F]+/g;
+    var urls = str.match(re) || [];
+    // 只留跟进度条/装扮/图片相关的
+    var keys = ['progress', 'bar', 'thumb', 'icon', 'garb', 'suit', 'skin', 'player', '2233', 'bili'];
+    var hit = [];
+    for (var i = 0; i < urls.length; i++) {
+      var low = urls[i].toLowerCase();
+      for (var j = 0; j < keys.length; j++) {
+        if (low.indexOf(keys[j]) !== -1) { hit.push(urls[i]); break; }
+      }
+    }
+    // 去重
+    var uniq = [];
+    var seen = {};
+    for (var k = 0; k < hit.length; k++) {
+      if (!seen[hit[k]]) { seen[hit[k]] = 1; uniq.push(hit[k]); }
+    }
+    var msg = 'total=' + urls.length + ' hit=' + uniq.length + '\n' + uniq.slice(0, 8).join('\n');
+    $notification.post('Module/List', 'URLs ' + uniq.length + '/' + urls.length, msg);
+  } catch (e) {
+    $notification.post('Module/List', 'error', String(e && e.message || e));
+  }
+  $done({});
+})();
