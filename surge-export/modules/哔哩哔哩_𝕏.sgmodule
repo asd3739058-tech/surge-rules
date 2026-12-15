@@ -1,5 +1,5 @@
 #!name=哔哩哔哩 𝕏
-#!version=20261128.7
+#!version=20261215.1
 #!desc=[白B专用] 哔哩哔哩增强版：包含SponsorBlock空降助手、新版gRPC卡片分区与多级子分类优化(含港澳台及快捷访问)、扫码登录原生签名修复、新版多Tab分类收藏升级、1080P高码率画质解锁、大会员凭证解锁。由 Loon 插件 BilibiliFix.plugin v2.8.3 转换而来。
 #!author=TomCatXue
 #!homepage=https://github.com/TomCatXue/MyCookieCenter
@@ -100,8 +100,8 @@ http-response-jq ^https://app\.bilibili\.com/x/v2/account/myinfo\? '.data.vip |=
 [Map Local]
 # 移除开屏广告
 ^https://app\.bilibili\.com/x/v2/splash/list\? data-type=text data="{\"code\":0,\"message\":\"OK\",\"ttl\":1,\"data\":{\"max_time\":0,\"min_interval\":31536000,\"pull_interval\":31536000,\"keep_ids\":[],\"show\":[],\"list\":[{}],\"splash_request_id\":\"\"}}" status-code=200
-# 移除大会员广告、移除右上角活动入口
-^https://ap[ip]\.bilibili\.com/x/(?:resource/(?:top/activity|patch/tab(?:/v2)?)|v2/search/square|vip/ads/materials)\? data-type=text data="{\"code\":-404,\"message\":\"-404\",\"ttl\":1,\"data\":null}" status-code=200
+# 移除大会员广告、移除右上角活动入口（2026-12-15 修复：摘除 v2/search/square，旧版白色国际客户端拿到 -404/null 会搜索一直转圈；搜索广场接口走原生返回）
+^https://ap[ip]\.bilibili\.com/x/(?:resource/(?:top/activity|patch/tab(?:/v2)?)|vip/ads/materials)\? data-type=text data="{\"code\":-404,\"message\":\"-404\",\"ttl\":1,\"data\":null}" status-code=200
 # 修复废弃专题中心/公开课/新歌热榜接口
 ^https://api\.bilibili\.com/topic/getlist\? data-type=text data="{\"code\":0,\"message\":\"0\",\"ttl\":1,\"data\":{\"list\":[],\"total\":0}}" status-code=200
 # 移除播放页开通会员横幅
