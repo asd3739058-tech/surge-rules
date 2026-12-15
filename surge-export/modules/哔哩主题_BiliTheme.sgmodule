@@ -1,0 +1,53 @@
+#!name=哔哩主题 (BiliTheme)
+#!version=20261128.6
+#!desc=B站装扮商城详情页原生衣服图标一键注入主题皮肤。进入官方装扮商城或盲盒活动卡池，点击顶栏右上角衣服图标即可一键注入主题皮肤、加载动画、开屏画面与空间头图，重启哔哩哔哩生效。v20261128.6 临时加一段 Module/List 诊断脚本（抓进度条标识接口），用完即删。
+#!author=chaoscard
+#!homepage=https://github.com/chaoscard/bili-theme
+#!category=Bilibili
+#!system=ios
+#!arguments=spaceBg:true,splashBg:true
+#!arguments-desc=spaceBg：个人空间头图注入；splashBg：开屏画面装扮注入。开关填 true/false，默认都开，和 Loon 插件里的两个开关一致。
+# 原 Loon 插件：chaoscard/bili-theme，版本 2026-10-15，脚本 v3.2.12
+# 修复说明（2026-11-28）：
+# - 你仓库里原来那份 Sub-Store 转换版的响应脚本 pattern 写错了：^https:\/\/\/...（https: 后面有三个斜杠），
+#   真实 URL 只有两个斜杠，所以响应脚本在 Surge 里永远匹配不到任何请求，商城页里就不会注入衣服图标，
+#   点了也没反应——这就是 Loon 有效、Surge 无效的原因。已改成两个斜杠。
+# - 两个脚本本身就是三端通用的（会自己判断 Loon / Surge / QX / Stash），$argument 传的是 "spaceBg=true,splashBg=true"
+#   这种键值对字符串，脚本里有专门的解析，不用改脚本。
+# - 上游 chaoscard/bili-theme 的 dist 直链目前已经 404，所以脚本继续用你自己仓库里的 bili-api.js / bili-response.js，
+#   不要改回上游地址。
+# - [Rule] 里那条 QUIC 拦截是特意留的：逼 B 站走 TCP，这样 Surge 才能 MITM 抓包；QUIC 抓不到，主题就注不进去。
+# - 2026-11-28 15:22 循环问题续：点顶栏衣服图标跳回商城首页（from=garb_detail），因为顶栏是 App 原生导航栏，
+#   网页 JS 拦不到。已在响应脚本里加右下角悬浮“👕 注入主题”按钮 + localStorage 兜底，pattern 增加 h5/mall/home。
+# - 2026-11-28 16:15 找到真正根因：响应脚本的 $done 写法是 Loon 格式
+#   $done({response:{status,headers,body}})，Surge 的 http-response 只认扁平格式
+#   $done({status,headers,body}) / $done({body})，传 response 键会被直接忽略——
+#   所以流量里显示“Response is modified by script”，实际 body 原样下发，页面里根本没有注入代码，
+#   按钮当然出不来。已在 bili-response.js v3.2.14 里改成：只在 Loon 用 {response}，其余平台用扁平格式；
+#   脚本 URL 加 ?v=20261128c，逼 Surge 重新下载新脚本。
+
+[Rule]
+# 阻断 B 站的 QUIC (HTTP/3) UDP 流量，强制回退到 Surge 可以抓包的 TCP 流量
+AND,((PROTOCOL,UDP),(DEST-PORT,443),(DOMAIN-SUFFIX,bilibili.com)),REJECT-NO-DROP
+
+[Script]
+# 主题配置持久化 API：商城页里注入的 JS 点衣服图标后，会 POST 到这个本地接口保存选中的主题
+哔哩主题API = type=http-request,pattern=^https://app\.bilibili\.com/settings/theme/api/(select|config),requires-body=true,max-size=3145728,script-path=https://raw.githubusercontent.com/asd3739058-tech/surge-rules/refs/heads/main/bili-api.js
+
+# 商城 H5 页防缓存：去掉旧缓存键，逼服务器回完整 200 HTML 再注入（见 bili-nocache.js）
+哔哩主题防缓存 = type=http-request,pattern=^https://www\.bilibili\.com/h5/mall/(digital-card/home|suit/detail|home),script-path=https://raw.githubusercontent.com/asd3739058-tech/surge-rules/refs/heads/main/bili-nocache.js
+
+# 响应改写：商城详情页注入衣服图标接管 + 主题皮肤/空间头图/开屏画面注入
+哔哩主题响应 = type=http-response,pattern=^https://(www\.bilibili\.com/h5/mall/(digital-card/home|suit/detail|home)|app\.bilibili\.com/x/(resource/show/skin|v2/(space|splash/brand/list))),requires-body=true,max-size=3145728,argument="spaceBg={{{spaceBg}}},splashBg={{{splashBg}}}",script-path=https://raw.githubusercontent.com/asd3739058-tech/surge-rules/refs/heads/main/bili-response.js?v=20261128c
+
+# 临时诊断（2026-12-04）：抓 Module/List 响应里的进度条标识 URL，用完即删
+哔哩进度条诊断 = type=http-response,pattern=(?i)^https?://grpc\.biliapi\.net/bilibili\.app\.resource\.v1\.Module/List$,script-path=https://raw.githubusercontent.com/asd3739058-tech/surge-rules/refs/heads/main/bili-module-list-log.js,requires-body=true,binary-body-mode=true,timeout=10
+
+[Header Rewrite]
+# 删掉条件请求头，逼服务器回完整 200 HTML 而不是 304 空体，否则响应脚本拿不到页面、注入进不了缓存。
+# 只加 URL 参数不够：B 站的 ETag 是按内容算的，If-None-Match 还在就会继续 304（2026-11-28 15:33 实测）。
+http-request ^https://www\.bilibili\.com/h5/mall/(digital-card/home|suit/detail|home) header-del If-None-Match
+http-request ^https://www\.bilibili\.com/h5/mall/(digital-card/home|suit/detail|home) header-del If-Modified-Since
+
+[MITM]
+hostname = %APPEND% app.bilibili.com, www.bilibili.com, grpc.biliapi.net

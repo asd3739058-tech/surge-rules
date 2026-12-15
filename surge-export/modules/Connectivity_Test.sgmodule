@@ -1,0 +1,4 @@
+#!name=Connectivity Test
+#!desc=Verify module install pipeline.
+[General]
+skip-proxy = %APPEND% 127.0.0.1, localhost
