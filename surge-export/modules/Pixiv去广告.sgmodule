@@ -1,4 +1,5 @@
 #!name=Pixiv去广告
+#!category=Pixiv
 #!desc=去除Pixiv应用内广告并解锁高级会员属性，让App不再预留广告栏位（由 Loon 插件 PixivAdBlock v1.0.1 转换；装后需退出并重新登录 Pixiv 才会刷新会员状态）
 #!author=chaoscard (原作) / TomCatXue
 #!homepage=https://github.com/TomCatXue/MyCookieCenter

@@ -1,4 +1,5 @@
 #!name=HomeKit Accessories Quirk
+#!category=网络
 #!desc=Some HomeKit devices have issues with their protocol implementation, sending non-HTTP standard data after the standard HTTP requests, which causes Surge's HTTP engine to be unable to forward correctly. Enabling this will cause related requests to be handled using raw TCP processing.
 #!default=enabled
 

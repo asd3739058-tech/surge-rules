@@ -1,4 +1,5 @@
 #!name=router.com
+#!category=网络
 #!desc=After enabling the module, you may access the router configutation webpage by accessing http://router.com in your browser. The URL will always redirect to the gateway address in the current network.
 
 [General]
