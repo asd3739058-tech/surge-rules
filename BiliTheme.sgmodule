@@ -1,5 +1,5 @@
 #!name=哔哩主题 (BiliTheme)
-#!version=20261128.28
+#!version=20261128.29
 #!desc=B站装扮商城详情页原生衣服图标一键注入主题皮肤。进入官方装扮商城或盲盒活动卡池，点击顶栏右上角衣服图标即可一键注入主题皮肤、加载动画、开屏画面与空间头图，重启哔哩哔哩生效。v20261128.6 临时加一段 Module/List 诊断脚本（抓进度条标识接口），用完即删。
 #!author=chaoscard
 #!homepage=https://github.com/chaoscard/bili-theme
@@ -34,17 +34,12 @@ AND,((PROTOCOL,UDP),(DEST-PORT,443),(DOMAIN-SUFFIX,bilibili.com)),REJECT-NO-DROP
 # 主题配置持久化 API：商城页里注入的 JS 点衣服图标后，会 POST 到这个本地接口保存选中的主题
 哔哩主题API = type=http-request,pattern=^https://app\.bilibili\.com/settings/theme/api/(select|select-suit|config|ping|page),requires-body=true,max-size=3145728,script-path=https://raw.githubusercontent.com/asd3739058-tech/surge-rules/refs/heads/main/bili-api-v317.js
 
-# 商城 H5 页防缓存：去掉旧缓存键，逼服务器回完整 200 HTML 再注入（见 bili-nocache.js）
-哔哩主题防缓存 = type=http-request,pattern=^https://www\.bilibili\.com/h5/mall/(digital-card/home|suit/detail|home),script-path=https://raw.githubusercontent.com/asd3739058-tech/surge-rules/refs/heads/main/bili-nocache.js
 
 # 响应改写：商城详情页注入衣服图标接管 + 主题皮肤/空间头图/开屏画面注入
-哔哩主题响应 = type=http-response,pattern=^https://(www\.bilibili\.com/h5/mall/(digital-card/home|suit/detail|home)|app\.bilibili\.com/x/(resource/show/skin|v2/(space|splash/brand/list))),requires-body=true,max-size=3145728,timeout=30,argument="spaceBg={{{spaceBg}}},splashBg={{{splashBg}}}",script-path=https://raw.githubusercontent.com/asd3739058-tech/surge-rules/refs/heads/main/bili-response.js
-哔哩主题Bundle注入 = type=http-response,pattern=^https://s1\.hdslb\.com/bfs/static/jinkela/mall-h5-next/assets/(index|polyfills)-[A-Za-z0-9_-]+\.js$,requires-body=true,max-size=8388608,script-path=https://raw.githubusercontent.com/asd3739058-tech/surge-rules/refs/heads/main/bili-response.js
+哔哩主题响应 = type=http-response,pattern=^https://(www\.bilibili\.com/h5/mall/(digital-card/home|suit/detail|home)|app\.bilibili\.com/x/(resource/show/skin|v2/(space|splash/brand/list))),requires-body=true,max-size=3145728,timeout=10,argument="spaceBg={{{spaceBg}}},splashBg={{{splashBg}}}",script-path=https://raw.githubusercontent.com/asd3739058-tech/surge-rules/refs/heads/main/bili-response.js
 
 
 # 自动捕获：点开套装详情即存入最近浏览并直接应用（2026-12-25）
-哔哩主题皮肤请求 = type=http-request,pattern=^https://app\.bilibili\.com/x/resource/show/skin,script-path=https://raw.githubusercontent.com/asd3739058-tech/surge-rules/refs/heads/main/bili-skin-req.js
-哔哩主题自动捕获 = type=http-response,pattern=^https://api\.bilibili\.com/x/garb/v2/mall/suit/detail,requires-body=true,max-size=3145728,script-path=https://raw.githubusercontent.com/asd3739058-tech/surge-rules/refs/heads/main/bili-capture.js
 
 [Header Rewrite]
 # 删掉条件请求头，逼服务器回完整 200 HTML 而不是 304 空体，否则响应脚本拿不到页面、注入进不了缓存。
@@ -53,4 +48,4 @@ http-request ^https://www\.bilibili\.com/h5/mall/(digital-card/home|suit/detail|
 http-request ^https://www\.bilibili\.com/h5/mall/(digital-card/home|suit/detail|home) header-del If-Modified-Since
 
 [MITM]
-hostname = %APPEND% app.bilibili.com, www.bilibili.com, api.bilibili.com, grpc.biliapi.net, s1.hdslb.com
+hostname = %APPEND% app.bilibili.com, www.bilibili.com
