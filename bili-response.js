@@ -614,10 +614,10 @@ function buildUserEquip(skin) {
 	return {
 		id: Number(skin.item_id || 0),
 		name: skin.name || "",
+		preview: skin.cover || p.image_cover || p.image_preview || "",
+		ver: Number(p.ver || 0) || Math.floor(Date.now()/1000),
 		package_url: p.package_url || "",
 		package_md5: p.package_md5 || "",
-		ver: Number(p.ver || 0) || Math.floor(Date.now()/1000),
-		expire_time: 2147483647,
 		data,
 	};
 }
@@ -626,8 +626,9 @@ function buildLoadEquip(loading) {
 	if (!loading?.properties?.loading_url) return null;
 	return {
 		id: Number(loading.item_id || 0),
-		loading_url: loading.properties.loading_url,
+		name: loading.name || "",
 		ver: Number(loading.properties.ver || 0),
+		loading_url: loading.properties.loading_url,
 	};
 }
 
@@ -646,7 +647,7 @@ async function injectSkinResponse(data, skinConfig) {
 	const ue = buildUserEquip(suit.skin);
 	data.data.user_equip = ue;
 	data.data.skin_colors = data.data.skin_colors || [];
-	data.data.skin_colors.push({ id: ue.id, color_mode: ue.data.color_mode });
+	data.data.skin_colors.push({ id: ue.id, name: ue.name, is_free: true, price: 0, is_bought: true, status: 1, buy_time: Date.now(), due_time: 4102444800000, color_name: ue.data.color_mode, is_overdue: false });
 	const le = buildLoadEquip(suit.loading);
 	if (le) data.data.load_equip = le;
 	modified = true;
