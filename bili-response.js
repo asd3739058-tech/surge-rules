@@ -615,7 +615,7 @@ function buildUserEquip(skin) {
 		id: Number(skin.item_id || 0),
 		name: skin.name || "",
 		preview: skin.cover || p.image_cover || p.image_preview || "",
-		ver: Number(p.ver || 0) || Math.floor(Date.now()/1000),
+		ver: Math.floor(Date.now()/1000),
 		package_url: p.package_url || "",
 		package_md5: p.package_md5 || "",
 		data,
