@@ -14,7 +14,7 @@
  *
  * MITM hostname: app.bilibili.com, www.bilibili.com
  */
-const VERSION = "3.2.19";
+const VERSION = "3.2.31";
 const STORAGE_ROOT = "BiliTheme";
 let modified = false;
 
@@ -163,13 +163,14 @@ async function fetchSuit(itemId, ids) {
 }
 
 /** 跨平台 HTTP GET JSON */
-function httpGet(url, timeoutMs = 8000) {
+function httpGet(url, timeoutMs = 3000) {
 	return new Promise((resolve) => {
 		let settled = false, timer = null;
 		const fin = (v) => { if (settled) return; settled = true; if (timer) { try { clearTimeout(timer); } catch {} } resolve(v); };
 		const ok = (text) => { try { fin(JSON.parse(text)); } catch { fin(null); } };
 		if (typeof setTimeout === "function") timer = setTimeout(() => fin(null), timeoutMs);
 		const done = (err, resp, data) => {
+			try{$persistentStore.write("http cb err="+(err&&err.message||err)+" status="+(resp&&resp.status)+" len="+((data||resp&&resp.body||"").length),"d_skin2")}catch(e){}
 			if (err) return fin(null);
 			const body = typeof data === "string" ? data : (typeof resp?.body === "string" ? resp.body : null);
 			if (body == null) return fin(null);
@@ -612,7 +613,8 @@ function buildUserEquip(skin) {
 		name: skin.name || "",
 		package_url: p.package_url || "",
 		package_md5: p.package_md5 || "",
-		ver: Number(p.ver || 0),
+		ver: Number(p.ver || 0) || Math.floor(Date.now()/1000),
+		expire_time: 2147483647,
 		data,
 	};
 }
@@ -630,7 +632,9 @@ function buildLoadEquip(loading) {
 async function injectSkinResponse(data, skinConfig) {
 	const itemId = skinConfig?.item_id;
 	if (!itemId) return data;
+	try{$persistentStore.write("enter item="+itemId,"d_skin2")}catch(e){}
 	const suit = await fetchSuit(itemId, skinConfig.ids);
+	try{$persistentStore.write("skin item="+itemId+" suit="+(suit?Object.keys(suit).join(","):"null")+" hasSkin="+!!(suit&&suit.skin),"d_skin2")}catch(e){}
 	if (!suit?.skin) {
 		console.log(`[BiliTheme] 警告: 未获取到主题皮肤素材 (item_id: ${itemId})，已放行原始响应`);
 		return data;
@@ -1082,9 +1086,10 @@ async function injectSplashResponse(data, skinConfig) {
 /* **************** 主调度 **************** */
 (async () => {
 	const urlStr = $request.url;
-	const u = new URL(urlStr.replace(/^https?:\/\//, "https://"));
+	const _m = urlStr.match(/^https?:\/\/([^\/?#]+)([^?#]*)/) || [];
+	const u = { hostname: _m[1] || "", pathname: _m[2] || "/" };
 	const path = u.pathname;
-	const settings = getSettings();
+	const settings = getSettings(); console.log("[BiliTheme] dispatch " + path + " switch=" + settings.Switch + " item=" + (settings.Skin && settings.Skin.item_id));
 
 	/* 0. 商城 JS bundle 注入：HTML 改写到不了渲染层时，bundle 一定会被执行，
 	   把按钮代码追加到 bundle 末尾（2026-12-25 v3.2.17） */
@@ -1163,7 +1168,9 @@ async function injectSplashResponse(data, skinConfig) {
 	}
 
 	if (modified) {
+		try{if(data.data) delete data.data.common_equip}catch(e){}
 		const body = JSON.stringify(data);
+		try{const ue=(data.data&&data.data.user_equip)||{}; $notification.post("Skin实锤","st="+$response.status+" len="+body.length,"id="+typeof ue.id+":"+ue.id+" ver="+typeof ue.ver+" md5="+((ue.package_md5||"").length)+" url="+((ue.package_url||"").slice(0,22)))}catch(e){}
 		if ($app === "Loon") $done({ response: { body } });
 		else $done({ body });
 	} else {
