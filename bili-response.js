@@ -14,7 +14,7 @@
  *
  * MITM hostname: app.bilibili.com, www.bilibili.com
  */
-const VERSION = "3.2.16";
+const VERSION = "3.2.17";
 const STORAGE_ROOT = "BiliTheme";
 let modified = false;
 
@@ -1081,6 +1081,27 @@ async function injectSplashResponse(data, skinConfig) {
 	const u = new URL(urlStr.replace(/^https?:\/\//, "https://"));
 	const path = u.pathname;
 	const settings = getSettings();
+
+	/* 0. 商城 JS bundle 注入：HTML 改写到不了渲染层时，bundle 一定会被执行，
+	   把按钮代码追加到 bundle 末尾（2026-12-25 v3.2.17） */
+	if (u.hostname === "s1.hdslb.com" && path.includes("/mall-h5-next/assets/") && path.endsWith(".js") && !path.includes("legacy")) {
+		const raw = typeof $response.body === "string" ? $response.body : "";
+		if (raw && !raw.includes("btInjectBtn")) {
+			const snippet = DETAIL_INJECT_SNIPPET.match(/<script>([\s\S]*)<\/script>/)[1];
+			const css = DETAIL_INJECT_SNIPPET.match(/<style[^>]*>([\s\S]*)<\/style>/)[1];
+			const boot = ";(function(){var st=document.createElement('style');st.textContent=" + JSON.stringify(css) + ";(document.head||document.documentElement).appendChild(st);var d=document.createElement('div');d.innerHTML=" + JSON.stringify('<div id="btStaticBtn" style="position:fixed;right:16px;bottom:170px;z-index:9999999;padding:10px 14px;border-radius:999px;background:rgba(251,114,153,0.95);color:#fff;font-size:14px;font-weight:600;">👕 注入主题</div><div class="bt-toast" id="btToast"><div class="bt-toast-title" id="btToastTitle"></div><div class="bt-toast-name" id="btToastName"></div><div class="bt-toast-tip" id="btToastTip"></div></div>') + ";while(d.firstChild){document.body.appendChild(d.firstChild);}})();";
+			const mod = raw + "\n" + boot + "\n" + snippet;
+			console.log("[BiliTheme] 商城 JS bundle 注入成功: " + path);
+			const headers = $response.headers || {};
+			delete headers["content-length"];
+			delete headers["content-encoding"];
+			if ($app === "Loon") $done({ response: { status: $response.status || 200, headers, body: mod } });
+			else $done({ status: $response.status || 200, headers, body: mod });
+			return;
+		}
+		$done({});
+		return;
+	}
 
 	/* 1. 官方装扮商城详情页 HTML 注入（衣服图标接管 + 双行 Toast） */
 	if (u.hostname === "www.bilibili.com" && (path.includes("/h5/mall/digital-card/home") || path.includes("/h5/mall/suit/detail") || path.includes("/h5/mall/home"))) {
