@@ -617,7 +617,7 @@ function buildUserEquip(skin) {
 		package_url: p.package_url || "",
 		package_md5: p.package_md5 || "",
 		ver: Math.floor(Date.now()/1000),
-		expire_time: 2147483647,
+		expire_time: Math.floor(Date.now()/1000)+86400*365,
 		data,
 	};
 }
