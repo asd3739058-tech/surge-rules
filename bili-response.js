@@ -14,7 +14,7 @@
  *
  * MITM hostname: app.bilibili.com, www.bilibili.com
  */
-const VERSION = "3.2.18";
+const VERSION = "3.2.19";
 const STORAGE_ROOT = "BiliTheme";
 let modified = false;
 
@@ -191,7 +191,7 @@ const DETAIL_INJECT_SNIPPET = `<style id="bili-theme-inject-style">
 .bt-toast-name{font-size:13px;font-weight:500;color:rgba(255,255,255,.88);margin-top:4px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .bt-toast-tip{font-size:13px;font-weight:500;color:rgba(255,255,255,.8);margin-top:5px;line-height:1.4}
 </style>
-<div id="btStaticBtn" style="position:fixed;right:16px;bottom:170px;z-index:9999999;padding:10px 14px;border-radius:999px;background:rgba(251,114,153,0.95);color:#fff;font-size:14px;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,0.25);">👕 注入主题</div>
+<div id="btStaticBtn" style="position:fixed !important;right:16px !important;bottom:170px !important;z-index:2147483647 !important;display:block !important;visibility:visible !important;opacity:1 !important;padding:10px 14px;border-radius:999px;background:rgba(251,114,153,0.95);color:#fff;font-size:14px;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,0.25);">👕 注入主题</div>
 <div class="bt-toast" id="btToast">
   <div class="bt-toast-title" id="btToastTitle"></div>
   <div class="bt-toast-name" id="btToastName"></div>
@@ -579,10 +579,9 @@ document.addEventListener("touchend",handleCaptureEvent,true);
 
 function injectDetailHtml(html) {
 	if (typeof html !== "string" || html.includes("bili-theme-inject-style")) return html;
-	// 插到 <body> 开头：SPA 挂载/清节点也清不到它前面；用函数式 replacer，
-	// 避免 snippet 里的 $ 序列被 String.replace 当特殊模式展开（2026-12-25 v3.2.18）
-	if (/<body[^>]*>/i.test(html)) {
-		return html.replace(/<body[^>]*>/i, (m) => m + DETAIL_INJECT_SNIPPET);
+	// 插到 </html> 之前（neon 建议，2026-12-25 v3.2.19）；函数式 replacer 防 $ 展开
+	if (html.includes("</html>")) {
+		return html.replace("</html>", () => DETAIL_INJECT_SNIPPET + "\n</html>");
 	}
 	if (html.includes("</body>")) {
 		return html.replace("</body>", () => DETAIL_INJECT_SNIPPET + "\n</body>");
@@ -1094,7 +1093,7 @@ async function injectSplashResponse(data, skinConfig) {
 		if (raw && !raw.includes("btInjectBtn")) {
 			const snippet = DETAIL_INJECT_SNIPPET.match(/<script>([\s\S]*)<\/script>/)[1];
 			const css = DETAIL_INJECT_SNIPPET.match(/<style[^>]*>([\s\S]*)<\/style>/)[1];
-			const boot = ";(function(){var st=document.createElement('style');st.textContent=" + JSON.stringify(css) + ";(document.head||document.documentElement).appendChild(st);var d=document.createElement('div');d.innerHTML=" + JSON.stringify('<div id="btStaticBtn" style="position:fixed;right:16px;bottom:170px;z-index:9999999;padding:10px 14px;border-radius:999px;background:rgba(251,114,153,0.95);color:#fff;font-size:14px;font-weight:600;">👕 注入主题</div><div class="bt-toast" id="btToast"><div class="bt-toast-title" id="btToastTitle"></div><div class="bt-toast-name" id="btToastName"></div><div class="bt-toast-tip" id="btToastTip"></div></div>') + ";while(d.firstChild){document.body.appendChild(d.firstChild);}})();";
+			const boot = ";(function(){var st=document.createElement('style');st.textContent=" + JSON.stringify(css) + ";(document.head||document.documentElement).appendChild(st);var d=document.createElement('div');d.innerHTML=" + JSON.stringify('<div id="btStaticBtn" style="position:fixed !important;right:16px !important;bottom:170px !important;z-index:2147483647 !important;display:block !important;visibility:visible !important;opacity:1 !important;padding:10px 14px;border-radius:999px;background:rgba(251,114,153,0.95);color:#fff;font-size:14px;font-weight:600;">👕 注入主题</div><div class="bt-toast" id="btToast"><div class="bt-toast-title" id="btToastTitle"></div><div class="bt-toast-name" id="btToastName"></div><div class="bt-toast-tip" id="btToastTip"></div></div>') + ";while(d.firstChild){document.body.appendChild(d.firstChild);}})();";
 			const mod = raw + "\n" + boot + "\n" + snippet;
 			console.log("[BiliTheme] 商城 JS bundle 注入成功: " + path);
 			const headers = $response.headers || {};
@@ -1118,6 +1117,10 @@ async function injectSplashResponse(data, skinConfig) {
 				const headers = $response.headers || {};
 				headers["content-type"] = "text/html; charset=utf-8";
 				delete headers["content-length"];
+				// 剥离 CSP（neon 建议；2026-12-25 实测商城响应头本无 CSP，留作保险）
+				for (const k of Object.keys(headers)) {
+					if (/^content-security-policy/i.test(k)) delete headers[k];
+				}
 				// Surge/QX/Stash 的 http-response 只能用扁平 $done({status,headers,body})，
 				// $done({response:{...}}) 只在 Loon 里有效，Surge 会直接忽略 body（只记 modified）
 				if ($app === "Loon") $done({ response: { status: $response.status || 200, headers, body: mod } });
