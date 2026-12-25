@@ -14,6 +14,8 @@
 		}
 		var theme = { item_id: String(skin.item_id), ids: ids, name: d.name, cover: (skin.properties || {}).image_cover || "", splashes: splashes };
 		$persistentStore.write(JSON.stringify(theme), "BiliTheme");
+		var cache = { name: d.name, item_id: String(skin.item_id), ids: ids, skin: skin, loading: (d.suit_items.loading && d.suit_items.loading[0]) || null, space_bg: sb || null };
+		$persistentStore.write(JSON.stringify(cache), "suit_cache_" + skin.item_id);
 		var hist = [];
 		try { hist = JSON.parse($persistentStore.read("BiliThemeHistory") || "[]"); } catch (e) { hist = []; }
 		hist = hist.filter(function (h) { return h.ids[0] !== theme.ids[0]; });
