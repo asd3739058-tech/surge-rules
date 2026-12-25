@@ -613,6 +613,8 @@ function buildUserEquip(skin) {
 
 	return {
 		id: Number(skin.item_id || 0),
+		item_id: Number(skin.item_id || 0),
+		type: 1,
 		name: skin.name || "",
 		package_url: p.package_url || "",
 		package_md5: p.package_md5 || "",
