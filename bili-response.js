@@ -613,13 +613,11 @@ function buildUserEquip(skin) {
 
 	return {
 		id: Number(skin.item_id || 0),
-		item_id: Number(skin.item_id || 0),
-		type: 1,
 		name: skin.name || "",
 		package_url: p.package_url || "",
 		package_md5: p.package_md5 || "",
-		ver: Math.floor(Date.now()/1000),
-		expire_time: Math.floor(Date.now()/1000)+86400*365,
+		ver: Number(p.ver || 0) || Math.floor(Date.now()/1000),
+		expire_time: 2147483647,
 		data,
 	};
 }
@@ -1173,7 +1171,6 @@ async function injectSplashResponse(data, skinConfig) {
 	}
 
 	if (modified) {
-		try{if(data.data) delete data.data.common_equip}catch(e){}
 		const body = JSON.stringify(data);
 		try{const ue=(data.data&&data.data.user_equip)||{}; $notification.post("Skin实锤","st="+$response.status+" len="+body.length,"id="+typeof ue.id+":"+ue.id+" ver="+typeof ue.ver+" md5="+((ue.package_md5||"").length)+" url="+((ue.package_url||"").slice(0,22)))}catch(e){}
 		if ($app === "Loon") $done({ response: { body } });
