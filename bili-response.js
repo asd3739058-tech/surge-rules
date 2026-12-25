@@ -14,7 +14,7 @@
  *
  * MITM hostname: app.bilibili.com, www.bilibili.com
  */
-const VERSION = "3.2.14";
+const VERSION = "3.2.15";
 const STORAGE_ROOT = "BiliTheme";
 let modified = false;
 
@@ -520,7 +520,7 @@ window.addEventListener("resize",updateOverlay);
 
 /* Surge 修复 2026-11-28：顶栏衣服图标可能是 App 原生导航栏，网页里的 JS 拦不到，点它会直接跳回商城。
    所以在页面右下角再加一个悬浮注入按钮，点它直接走 handleInject，不依赖顶栏图标。 */
-(function addFloatBtn(){
+function addFloatBtn(){
   if(document.getElementById("btInjectBtn"))return;
   var b=document.createElement("div");
   b.id="btInjectBtn";
@@ -528,7 +528,23 @@ window.addEventListener("resize",updateOverlay);
   b.style.cssText="position:fixed;right:16px;bottom:120px;z-index:9999999;padding:10px 14px;border-radius:999px;background:rgba(251,114,153,0.95);color:#fff;font-size:14px;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,0.25);cursor:pointer;-webkit-tap-highlight-color:transparent;";
   b.addEventListener("click",function(e){e.stopPropagation();e.preventDefault();handleInject();});
   (document.body||document.documentElement).appendChild(b);
-})();
+}
+addFloatBtn();
+/* 2026-12-25 v3.2.15：商城 SPA 可能在挂载时清掉 body 里外来节点，按钮加一次就没了。
+   定时复查：按钮或 toast 被清掉就补回去；同时 ping 一次本地 API，
+   Surge 日志里能看到 ping 就证明注入 JS 真的在 WebView 里执行了。 */
+try{fetch("https://app.bilibili.com/settings/theme/api/ping?from=mall",{method:"GET"}).catch(function(){});}catch(e){}
+var _btGuard=setInterval(function(){
+  try{
+    if(!document.getElementById("btInjectBtn"))addFloatBtn();
+    if(!document.getElementById("btToast")){
+      var t=document.createElement("div");
+      t.className="bt-toast";t.id="btToast";
+      t.innerHTML='<div class="bt-toast-title" id="btToastTitle"></div><div class="bt-toast-name" id="btToastName"></div><div class="bt-toast-tip" id="btToastTip"></div>';
+      (document.body||document.documentElement).appendChild(t);
+    }
+  }catch(e){}
+},1000);
 
 function isTshirtHit(e){
   var el=e.target;

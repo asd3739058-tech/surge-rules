@@ -10,7 +10,7 @@
  * 存储结构:
  *   $persistentStore["BiliTheme"] = { item_id, name, ids, cover, splashes?, act_id? }
  */
-const VERSION = "3.2.12";
+const VERSION = "3.2.15";
 const STORAGE_ROOT = "BiliTheme";
 const BASE = "/settings/theme/api";
 
@@ -58,6 +58,11 @@ function reply(status, data, cors = true) {
 	}
 
 	switch (sub) {
+		case "/ping": {
+			console.log("[BiliTheme] ping: 商城页注入 JS 已执行 (" + urlStr + ")");
+			reply(200, { ok: true });
+			return;
+		}
 		case "/config": {
 			const d = storeRead(STORAGE_ROOT);
 			const theme = d?.item_id ? d : (d?.config?.skin || null);
