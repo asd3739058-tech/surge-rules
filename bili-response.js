@@ -635,9 +635,9 @@ function buildLoadEquip(loading) {
 async function injectSkinResponse(data, skinConfig) {
 	const itemId = skinConfig?.item_id;
 	if (!itemId) return data;
-	try{$persistentStore.write("enter item="+itemId,"d_skin2")}catch(e){}
+	try{$persistentStore.write(($persistentStore.read("d_skin2")||"")+"|enter "+itemId,"d_skin2")}catch(e){}
 	const suit = await fetchSuit(itemId, skinConfig.ids);
-	try{$persistentStore.write("skin item="+itemId+" suit="+(suit?Object.keys(suit).join(","):"null")+" hasSkin="+!!(suit&&suit.skin),"d_skin2")}catch(e){}
+	try{$persistentStore.write(($persistentStore.read("d_skin2")||"")+"|skin item="+itemId+" suit="+(suit?Object.keys(suit).join(","):"null")+" hasSkin="+!!(suit&&suit.skin),"d_skin2")}catch(e){}
 	if (!suit?.skin) {
 		console.log(`[BiliTheme] 警告: 未获取到主题皮肤素材 (item_id: ${itemId})，已放行原始响应`);
 		return data;
