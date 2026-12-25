@@ -10,7 +10,7 @@
 		if (sb) {
 			ids.push(String(sb.item_id));
 			var p = sb.properties || {};
-			for (var i = 1; i <= 12; i++) if (p["image" + i + "_portrait"]) splashes.push(p["image" + i + "_portrait"]);
+			for (var i = 1; i <= 12; i++) if (p["image" + i + "_portrait"]) splashes.push({ url: p["image" + i + "_portrait"] });
 		}
 		var theme = { item_id: String(skin.item_id), ids: ids, name: d.name, cover: (skin.properties || {}).image_cover || "", splashes: splashes };
 		$persistentStore.write(JSON.stringify(theme), "BiliTheme");
