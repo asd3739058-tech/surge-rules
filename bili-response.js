@@ -179,7 +179,7 @@ function httpGet(url, timeoutMs = 3000) {
 		if ($app === "Quantumult X") {
 			$task.fetch({ url, headers: { "User-Agent": UA } }).then((resp) => ok(resp?.body), () => fin(null));
 		} else {
-			$httpClient.get({ url, headers: { "User-Agent": UA } }, done);
+			$httpClient.get({ url, headers: { "User-Agent": UA }, timeout: 3 }, done);
 		}
 	});
 }
