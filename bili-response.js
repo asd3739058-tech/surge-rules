@@ -616,7 +616,7 @@ function buildUserEquip(skin) {
 		name: skin.name || "",
 		package_url: p.package_url || "",
 		package_md5: p.package_md5 || "",
-		ver: Number(p.ver || 0) || Math.floor(Date.now()/1000),
+		ver: Math.floor(Date.now()/1000),
 		expire_time: 2147483647,
 		data,
 	};
