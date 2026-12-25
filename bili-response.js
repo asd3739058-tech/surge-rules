@@ -14,7 +14,7 @@
  *
  * MITM hostname: app.bilibili.com, www.bilibili.com
  */
-const VERSION = "3.2.15";
+const VERSION = "3.2.16";
 const STORAGE_ROOT = "BiliTheme";
 let modified = false;
 
@@ -191,6 +191,7 @@ const DETAIL_INJECT_SNIPPET = `<style id="bili-theme-inject-style">
 .bt-toast-name{font-size:13px;font-weight:500;color:rgba(255,255,255,.88);margin-top:4px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .bt-toast-tip{font-size:13px;font-weight:500;color:rgba(255,255,255,.8);margin-top:5px;line-height:1.4}
 </style>
+<div id="btStaticBtn" style="position:fixed;right:16px;bottom:170px;z-index:9999999;padding:10px 14px;border-radius:999px;background:rgba(251,114,153,0.95);color:#fff;font-size:14px;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,0.25);">👕 注入主题</div>
 <div class="bt-toast" id="btToast">
   <div class="bt-toast-title" id="btToastTitle"></div>
   <div class="bt-toast-name" id="btToastName"></div>
@@ -530,6 +531,9 @@ function addFloatBtn(){
   (document.body||document.documentElement).appendChild(b);
 }
 addFloatBtn();
+var _sb=document.getElementById("btStaticBtn");
+if(_sb){_sb.style.display="none";}
+document.addEventListener("click",function(e){if(e.target&&e.target.id==="btStaticBtn"){e.stopPropagation();e.preventDefault();handleInject();}},true);
 /* 2026-12-25 v3.2.15：商城 SPA 可能在挂载时清掉 body 里外来节点，按钮加一次就没了。
    定时复查：按钮或 toast 被清掉就补回去；同时 ping 一次本地 API，
    Surge 日志里能看到 ping 就证明注入 JS 真的在 WebView 里执行了。 */
