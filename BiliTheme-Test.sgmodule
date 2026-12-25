@@ -1,0 +1,7 @@
+#!name=哔哩主题诊断测试
+#!version=1
+#!desc=临时诊断：把商城首页 HTML 整个换成测试页，确认响应改写是否到达 WebView。测完删掉。
+[Script]
+哔哩主题诊断 = type=http-response,pattern=^https://www\.bilibili\.com/h5/mall/home,requires-body=true,max-size=3145728,script-path=https://raw.githubusercontent.com/asd3739058-tech/surge-rules/refs/heads/main/bili-test.js
+[MITM]
+hostname = %APPEND% www.bilibili.com
