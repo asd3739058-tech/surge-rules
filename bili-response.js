@@ -14,7 +14,7 @@
  *
  * MITM hostname: app.bilibili.com, www.bilibili.com
  */
-const VERSION = "3.2.17";
+const VERSION = "3.2.18";
 const STORAGE_ROOT = "BiliTheme";
 let modified = false;
 
@@ -579,8 +579,13 @@ document.addEventListener("touchend",handleCaptureEvent,true);
 
 function injectDetailHtml(html) {
 	if (typeof html !== "string" || html.includes("bili-theme-inject-style")) return html;
+	// 插到 <body> 开头：SPA 挂载/清节点也清不到它前面；用函数式 replacer，
+	// 避免 snippet 里的 $ 序列被 String.replace 当特殊模式展开（2026-12-25 v3.2.18）
+	if (/<body[^>]*>/i.test(html)) {
+		return html.replace(/<body[^>]*>/i, (m) => m + DETAIL_INJECT_SNIPPET);
+	}
 	if (html.includes("</body>")) {
-		return html.replace("</body>", DETAIL_INJECT_SNIPPET + "\n</body>");
+		return html.replace("</body>", () => DETAIL_INJECT_SNIPPET + "\n</body>");
 	}
 	return html + DETAIL_INJECT_SNIPPET;
 }
