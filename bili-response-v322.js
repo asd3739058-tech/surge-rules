@@ -1165,8 +1165,9 @@ async function injectSplashResponse(data, skinConfig) {
 	}
 
 	if (modified) {
+		try{if(data.data) delete data.data.common_equip}catch(e){}
 		const body = JSON.stringify(data);
-		try{const ue=(data.data&&data.data.user_equip)||{}; if(data.data) delete data.data.common_equip; $notification.post("Skin实锤","st="+$response.status+" len="+body.length,"id="+typeof ue.id+":"+ue.id+" ver="+typeof ue.ver+" md5="+((ue.package_md5||"").length)+" url="+((ue.package_url||"").slice(0,22)))}catch(e){}
+		try{const ue=(data.data&&data.data.user_equip)||{}; $notification.post("Skin实锤","st="+$response.status+" len="+body.length,"id="+typeof ue.id+":"+ue.id+" ver="+typeof ue.ver+" md5="+((ue.package_md5||"").length)+" url="+((ue.package_url||"").slice(0,22)))}catch(e){}
 		if ($app === "Loon") $done({ response: { body } });
 		else $done({ body });
 	} else {
