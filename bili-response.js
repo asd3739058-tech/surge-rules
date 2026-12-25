@@ -140,6 +140,7 @@ async function fetchItemFull(id) {
  * 按 ids（同套装多个部件 item）逐个探测后合并；仅保留皮肤/加载动画/空间头图三组。
  */
 async function fetchSuit(itemId, ids) {
+	try{const c=$persistentStore.read("suit_cache_"+itemId);if(c)return JSON.parse(c)}catch(e){}
 	const uniq = [...new Set((ids && ids.length ? ids : [itemId]).map(String).filter(Boolean))];
 	const parts = { skin: null, loading: null, spaceBg: null };
 	let name = "";
@@ -152,7 +153,7 @@ async function fetchSuit(itemId, ids) {
 		if (!parts.spaceBg && p.spaceBg) parts.spaceBg = p.spaceBg;
 	}
 	if (!parts.skin || !parts.skin.properties?.package_url) return null;
-	return {
+	const out = {
 		name: name || parts.skin.name || String(itemId),
 		item_id: String(parts.skin.item_id || itemId),
 		ids: uniq,
@@ -160,6 +161,8 @@ async function fetchSuit(itemId, ids) {
 		loading: parts.loading,
 		space_bg: parts.spaceBg,
 	};
+	try{$persistentStore.write(JSON.stringify(out),"suit_cache_"+itemId)}catch(e){}
+	return out;
 }
 
 /** 跨平台 HTTP GET JSON */
