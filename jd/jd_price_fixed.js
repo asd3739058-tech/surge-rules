@@ -26,8 +26,6 @@ const path2 = "/baoliao/center/menu";
 const manmanbuy_key = "manmanbuy_val";
 const requestUrl = $request.url;
 const $ = new Env("京东助手");
-let __done=false; const __origDone=$done; $done=function(x){ if(__done) return; __done=true; __origDone(x||{}); };
-setTimeout(function(){ try{ $done({}); }catch(_){} }, 12000);
 
 function checkRes(res, desc = '') {
     if (!res || (typeof res.code !== 'undefined' && res.code !== 2000 && res.code !== 6001)) {
@@ -61,7 +59,7 @@ async function mmbRequest(Params, url) {
             "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 15_6_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 - mmbWebBrowse - ios"
         },
         body: payloadStr,
-        _timeout: 5000 
+        _timeout: 4000 
     };
     return await httpRequest(opt);
 }
@@ -206,7 +204,7 @@ async function jingfenJingTuiTui() {
   return new Promise((resolve) => {
     const options = {
       url: `http://japi.jingtuitui.com/api/universal?appid=${$.jtt_appid}&appkey=${$.jtt_appkey}&v=v3&unionid=${$.jd_unionId}&positionid=${$.jd_positionId}&content=https://item.jd.com/${$.sku}.html`,
-      timeout: 20000,
+      timeout: 5000,
       headers: { "Content-Type": "application/json;charset=utf-8" },
     };
 
