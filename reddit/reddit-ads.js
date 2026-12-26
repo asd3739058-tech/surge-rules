@@ -68,9 +68,33 @@ function clean(value) {
     }
   } catch (e) {}
   if (/Ads/i.test(opName)) { $done({ body: '{}' }); return; }
+  var raw = $response.body;
+  // HomeFeedWithDefer 冷启动返回 multipart/mixed（--graphql 分隔的增量 JSON），
+  // 整体 JSON.parse 必失败。逐 part 解析、清理、原样拼回。
+  if (raw && raw.indexOf('--graphql') !== -1) {
+    try {
+      var parts = raw.split('--graphql');
+      var changed = false;
+      for (var i = 0; i < parts.length; i++) {
+        var seg = parts[i];
+        var brace = seg.indexOf('{');
+        var lastBrace = seg.lastIndexOf('}');
+        if (brace === -1 || lastBrace <= brace) continue;
+        var jsonText = seg.substring(brace, lastBrace + 1);
+        var parsed = JSON.parse(jsonText);
+        parts[i] = seg.substring(0, brace) +
+          JSON.stringify(clean(parsed)) +
+          seg.substring(lastBrace + 1);
+        changed = true;
+      }
+      if (changed) { $done({ body: parts.join('--graphql') }); return; }
+    } catch (e2) {}
+    $done({});
+    return;
+  }
   var body = null;
   try {
-    body = JSON.parse($response.body);
+    body = JSON.parse(raw);
   } catch (e) {
     $done({});
     return;
