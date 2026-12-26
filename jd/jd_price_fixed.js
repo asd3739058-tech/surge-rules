@@ -26,6 +26,8 @@ const path2 = "/baoliao/center/menu";
 const manmanbuy_key = "manmanbuy_val";
 const requestUrl = $request.url;
 const $ = new Env("京东助手");
+let __done=false; const __origDone=$done; $done=function(x){ if(__done) return; __done=true; __origDone(x||{}); };
+setTimeout(function(){ try{ $done({}); }catch(_){} }, 12000);
 
 function checkRes(res, desc = '') {
     if (!res || (typeof res.code !== 'undefined' && res.code !== 2000 && res.code !== 6001)) {
