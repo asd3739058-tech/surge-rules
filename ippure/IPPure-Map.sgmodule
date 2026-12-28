@@ -1,0 +1,11 @@
+#!name=IPPure Map 出口纯净度
+#!desc=Panel 显示出口 IP、IPPure 纯净度风险分、位置与 ASN。参数填策略组名可指定出口探测，留空为当前默认出口。可复制本模块改参数做多个面板。
+#!category=Network
+#!arguments=POLICY:Proxy
+#!arguments-desc=POLICY 为要探测的策略组名（如 Proxy、美国节点）；留空探测当前默认出口。
+
+[Panel]
+IPPure = script-name=ippure-panel, title="IPPure 出口纯净度", content="探测中…", style=info
+
+[Script]
+ippure-panel = type=generic, timeout=10, script-path=https://raw.githubusercontent.com/asd3739058-tech/surge-rules/main/ippure/ippure-panel.js, argument={{{POLICY}}}
