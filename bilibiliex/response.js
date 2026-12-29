@@ -32,6 +32,13 @@ if (typeof URL === "undefined") {
         set(k, v) { params.set(k, String(v)); },
         has(k) { return params.has(k); },
         delete(k) { params.delete(k); },
+        append(k, v) { params.set(k, String(v)); },
+        getAll(k) { return params.has(k) ? [params.get(k)] : []; },
+        entries() { return params.entries(); },
+        keys() { return params.keys(); },
+        values() { return params.values(); },
+        forEach(cb) { params.forEach((v, k) => cb(v, k)); },
+        [Symbol.iterator]() { return params.entries(); },
         toString() { return [...params].map(([k, v]) => encodeURIComponent(k) + "=" + encodeURIComponent(v)).join("&"); }
       };
       void self;
