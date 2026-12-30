@@ -634,6 +634,18 @@ function trimDetail(detail) {
 	};
 }
 
+// 装扮七周年「幻境回廊」活动限定套：官方搜索/goods/list 不收录，
+// ID 从活动页 JS 包的 new_suits 视频映射解析（act_id 445970147442883），
+// detail 接口免登录可拉，搜索命中时与缓存主题一样置顶。
+const ACTIVITY_SUITS = [
+	{ item_id: 435647801, name: "神明的双生诗", cover: "https://i0.hdslb.com/bfs/garb/c3f716f734085c8acdcac24c43731354a7ea0fb7.png" },
+	{ item_id: 435648601, name: "蓝色冬令时", cover: "https://i0.hdslb.com/bfs/garb/62327ddc516022e2ed56e08e33219da66e17f8d3.png" },
+	{ item_id: 435735302, name: "双月祭司", cover: "https://i0.hdslb.com/bfs/garb/8223e13eafcf27d6fe04273b008e9a932d40463e.png" },
+	{ item_id: 435544501, name: "茧", cover: "https://i0.hdslb.com/bfs/garb/e925c1ed3c9544f2aea23ce68c91b4cbac281eb7.png" },
+	{ item_id: 435735301, name: "鎏金之罪", cover: "https://i0.hdslb.com/bfs/garb/247ec19556e87099ba85e4f2e97298786eaa4f27.jpg" },
+	{ item_id: 435535901, name: "末世之境", cover: "https://i0.hdslb.com/bfs/garb/ed7ea6e1df823c799d04210a580b3ec19f7919b8.png" },
+];
+
 function readThemeHistory() {
 	// 主题模块缓存只有一份、会被后选的覆盖；每次打开皮肤页把当前缓存并入历史，活动限定套不再丢。
 	let history = [];
@@ -650,7 +662,7 @@ function readThemeHistory() {
 
 function renderSkinPage() {
 	const skin = readSkin();
-	const cachedThemes = readThemeHistory();
+	const cachedThemes = [...ACTIVITY_SUITS, ...readThemeHistory().filter(item => !ACTIVITY_SUITS.some(suit => suit.item_id === Number(item.item_id)))];
 	const filters = (labels, active = 0) => labels.map((label, index) => `        <button type="button" value="${index}" aria-pressed="${index === active}">${label}</button>`).join("\n");
 	return `<!DOCTYPE html>
 <html lang="zh-CN">
