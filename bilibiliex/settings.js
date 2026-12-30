@@ -482,7 +482,7 @@ ${groupsHtml}
 }
 
 function garbGet(path, done) {
-	$httpClient.get({ url: "https://api.bilibili.com" + path, headers: { "User-Agent": "Mozilla/5.0" }, timeout: 15 }, (error, response, data) => {
+	$httpClient.get({ url: "https://api.bilibili.com" + path, headers: { "User-Agent": "Mozilla/5.0" }, timeout: 10, policy: "DIRECT" }, (error, response, data) => {
 		if (error || !response || response.status !== 200) {
 			done(null);
 			return;
@@ -951,13 +951,17 @@ ${filters(["综合排序", "销量", "最新"])}
       let modes = [];
       let ok = false;
       try {
-        const response = await fetch("/bilibiliEx/skin/detail?item_id=" + item.item_id);
-        const result = await response.json();
-        if (result.ok && Array.isArray(result.modes)) {
-          modes = result.modes;
+        // 直连 api.bilibili.com（CORS 已允许 app.bilibili.com 源），
+        // 绕开 Surge 脚本内 $httpClient 回调不触发导致皮肤页一直加载中。
+        const response = await fetch("https://api.bilibili.com/x/garb/v2/mall/suit/detail?item_id=" + item.item_id);
+        const detail = await response.json();
+        const skins = detail && detail.code === 0 && detail.data && detail.data.suit_items ? (Array.isArray(detail.data.suit_items.skin) ? detail.data.suit_items.skin : [detail.data.suit_items.skin]) : null;
+        if (skins) {
+          const found = [...new Set(skins.map(entry => entry.properties && entry.properties.color_mode).filter(mode => mode === "light" || mode === "dark"))];
+          modes = found.length === 2 ? found : [];
           ok = true;
+          cachePut(detailCache, item.item_id, detail);
         }
-        if (ok && result.detail) cachePut(detailCache, item.item_id, result.detail);
       } catch {}
       if (ok) cachePut(modeCache, item.item_id, modes);
       if (seq === chooseSeq) applyModes(item, modes);
@@ -1051,11 +1055,15 @@ ${filters(["综合排序", "销量", "最新"])}
       retry.hidden = true;
       statusText.textContent = "加载中…";
       const url = state.keyword
-        ? "/bilibiliEx/skin/search?pn=" + state.page + "&key_word=" + encodeURIComponent(state.keyword)
-        : "/bilibiliEx/skin/list?group_id_v2=" + state.group + "&sort_type=" + state.sort + "&anchor_id=" + encodeURIComponent(state.anchor);
+        ? "https://api.bilibili.com/x/garb/v2/mall/home/search?key_word=" + encodeURIComponent(state.keyword) + "&ps=20&pn=" + state.page
+        : "https://api.bilibili.com/x/garb/vas/goods/list?anchor_id=" + encodeURIComponent(state.anchor) + "&ps=20&biz_type=1&group_id_v2=" + state.group + "&sort_type=" + state.sort;
       try {
         const response = await fetch(url);
-        const result = await response.json();
+        const body = await response.json();
+        const result = body && body.code === 0 && body.data ? (state.keyword
+          ? { ok: true, items: (Array.isArray(body.data.list) ? body.data.list : []).filter(item => item && item.part_id === 6 && item.item_id && item.name).map(item => ({ item_id: item.item_id, name: item.name, cover: (item.properties && item.properties.image_cover) || "" })) }
+          : Array.isArray(body.data.list) ? { ok: true, items: body.data.list.filter(item => item && item.item_id && item.name).map(item => ({ item_id: item.item_id, name: item.name, cover: item.cover || "" })), anchor_id: body.data.anchor_id == null ? "" : String(body.data.anchor_id), has_more: body.data.has_more === true || Number(body.data.has_more) === 1 } : { ok: false })
+          : { ok: false };
         if (state !== query) return;
         if (!result.ok || !Array.isArray(result.items)) throw new Error();
         const before = state.ids.size;
