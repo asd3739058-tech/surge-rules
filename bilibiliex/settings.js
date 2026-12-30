@@ -768,23 +768,24 @@ function renderSkinPage() {
     .current > span:first-child { flex: none; white-space: nowrap; }
     #current { color: var(--text); }
     #reset { min-height: 44px; margin-left: auto; color: var(--blue); }
-    .categories {
-      display: flex;
-      gap: 8px;
-      margin: 0 calc(-1 * var(--gutter));
-      padding: 8px var(--gutter) 12px;
-      overflow-x: auto;
-      scrollbar-width: none;
-    }
-    .categories::-webkit-scrollbar { display: none; }
-    .categories button {
+    .catbar { display: flex; gap: 8px; padding: 8px 0 12px; }
+    .catbar button, .categories button {
       height: 34px;
       padding: 0 var(--gutter);
       border-radius: 8px;
       background: var(--bg);
       font-size: 14px;
     }
-    .categories [aria-pressed="true"], .primary { background: var(--ice); color: #142e42; font-weight: 600; }
+    .catbar [aria-pressed="true"], .catbar button.on, .categories [aria-pressed="true"], .primary { background: var(--ice); color: #142e42; font-weight: 600; }
+    #catToggle .chev { display: inline-block; margin-left: 6px; transition: transform .18s ease; }
+    #catToggle[aria-expanded="true"] .chev { transform: rotate(180deg); }
+    .categories {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: -4px 0 0;
+      padding: 0 0 12px;
+    }
     .sort { display: flex; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
     .sort button { position: relative; flex: 1; height: 44px; }
     .sort [aria-pressed="true"] { color: var(--blue); font-weight: 600; }
@@ -948,8 +949,12 @@ function renderSkinPage() {
         <span class="clip" id="current">${skin ? escapeHtml(skin.name) : "默认皮肤"}</span>
         <button type="button" id="reset">恢复默认</button>
       </div>
-      <div class="categories" id="categories" role="group" aria-label="分类">
-${filters(["全部", "游戏", "虚拟", "原创", "动画", "影视综", "自有IP", "赛事", "娱乐", "收藏集", "我的收藏"])}
+      <div class="catbar">
+        <button type="button" id="favCat" value="10" aria-pressed="false">★ 我的收藏</button>
+        <button type="button" id="catToggle" class="on" aria-expanded="false" aria-controls="categories"><span id="catCurrent">全部</span><span class="chev" aria-hidden="true">▾</span></button>
+      </div>
+      <div class="categories" id="categories" role="group" aria-label="分类" hidden>
+${filters(["全部", "游戏", "虚拟", "原创", "动画", "影视综", "自有IP", "赛事", "娱乐", "收藏集"])}
       </div>
       <div class="sort" id="sort" role="group" aria-label="排序">
 ${filters(["综合排序", "销量", "最新"], 2)}
@@ -986,6 +991,9 @@ ${filters(["综合排序", "销量", "最新"], 2)}
     const form = byId("searchForm");
     const keyword = byId("keyword");
     const categories = byId("categories");
+    const favCat = byId("favCat");
+    const catToggle = byId("catToggle");
+    const catCurrent = byId("catCurrent");
     const sort = byId("sort");
     const reset = byId("reset");
     const save = byId("save");
@@ -1428,6 +1436,9 @@ ${filters(["综合排序", "销量", "最新"], 2)}
         render(byIdItem);
       }
       for (const button of categories.children) button.setAttribute("aria-pressed", !value && button.value === group);
+      favCat.setAttribute("aria-pressed", !value && group === "10");
+      catToggle.classList.toggle("on", !value && group !== "10");
+      if (group !== "10") { const active = [...categories.children].find(button => button.value === group); if (active) catCurrent.textContent = active.textContent; }
       for (const button of sort.children) button.setAttribute("aria-pressed", !value && button.value === order);
       window.scrollTo(0, 0);
       load();
@@ -1457,10 +1468,21 @@ ${filters(["综合排序", "销量", "最新"], 2)}
     keyword.oninput = () => {
       if (!keyword.value && query.keyword) restart("", query.group, query.sort);
     };
+    function setDrawer(open) {
+      categories.hidden = !open;
+      catToggle.setAttribute("aria-expanded", open);
+    }
+    catToggle.onclick = () => setDrawer(categories.hidden);
+    favCat.onclick = () => {
+      closeSearch();
+      setDrawer(false);
+      if (favCat.getAttribute("aria-pressed") !== "true") restart("", "10", query.sort);
+    };
     for (const row of [categories, sort]) {
       for (const button of row.children) {
         button.onclick = () => {
           closeSearch();
+          if (row === categories) setDrawer(false);
           if (button.getAttribute("aria-pressed") === "true") return;
           if (row === categories) restart("", button.value, query.sort);
           else restart("", query.group, button.value);
