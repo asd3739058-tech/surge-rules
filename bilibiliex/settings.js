@@ -503,6 +503,26 @@ function skinItems(list) {
 			: { item_id: Number(item.properties.dlc_act_id), kind: "dlc", name: item.name, cover: item.properties.image_cover || "" });
 }
 
+// 开屏立绘（对齐哔哩主题模块）：收藏集特典卡 full_size 由前端 probeDlc 采集放 detail.data.splashes；
+// 普通套装取 suit_items.space_bg 的 imageN_portrait 竖屏大图。无全屏大图返回 null，宁缺毋滥。
+function extractSplashes(detail) {
+	const out = [];
+	const push = (url, hash, size, name) => {
+		if (typeof url !== "string" || !/^https?:\/\//.test(url) || out.some(item => item.url === url)) return;
+		out.push({ url, hash: typeof hash === "string" && /^[a-f0-9]{32}$/i.test(hash) ? hash.toLowerCase() : "", size: Number(size) || 0, name: typeof name === "string" ? name : "" });
+	};
+	if (Array.isArray(detail.data.splashes)) {
+		for (const item of detail.data.splashes) if (item) push(item.url, item.hash, item.size, item.name);
+	}
+	if (!out.length) {
+		const items = detail.data.suit_items || {};
+		const spaceBg = Array.isArray(items.space_bg) ? items.space_bg[0] : items.space_bg;
+		const properties = spaceBg && spaceBg.properties ? spaceBg.properties : {};
+		for (let i = 1; i <= 12; i++) push(properties[`image${i}_portrait`], "", 0, detail.data.name || "");
+	}
+	return out.length ? out.slice(0, 12) : null;
+}
+
 function assembleSkin(detail, mode) {
 	const items = detail.data.suit_items;
 	if (!items) return null;
@@ -550,7 +570,7 @@ function assembleSkin(detail, mode) {
 		middle_png: playProperties.middle_png || "",
 		drag_right_png: playProperties.drag_right_png || "",
 	};
-	return { item_id: detail.data.item_id, kind: detail.data.kind || "suit", name: detail.data.name || skin.name, user_equip: userEquip, load_equip: loadEquip, player_icon: Object.values(playerIcon).some(Boolean) ? playerIcon : null };
+	return { item_id: detail.data.item_id, kind: detail.data.kind || "suit", name: detail.data.name || skin.name, user_equip: userEquip, load_equip: loadEquip, player_icon: Object.values(playerIcon).some(Boolean) ? playerIcon : null, splashes: extractSplashes(detail) };
 }
 
 function skinModes(detail) {
@@ -582,6 +602,7 @@ function trimDetail(detail) {
 				skin: skins.map(item => pickProps(item, ["color_mode", "image_preview", "ver", "package_url", "package_md5", "color", "color_second_page", "tail_color", "tail_color_selected", "head_myself_mp4_play", "tail_icon_mode"])),
 				loading: pickProps(pick(items.loading), ["ver", "loading_url"]),
 				play_icon: pickProps(pick(items.play_icon), ["icon", "icon_hash", "drag_icon", "drag_icon_hash", "drag_left_png", "middle_png", "drag_right_png"]),
+				space_bg: pickProps(pick(items.space_bg), Array.from({ length: 12 }, (_, i) => `image${i + 1}_portrait`)),
 			},
 		},
 	};
@@ -959,16 +980,32 @@ ${filters(["综合排序", "销量", "最新"], 2)}
         lotteries = ((basic && basic.lottery_list) || []).map(entry => entry.lottery_id).filter(Boolean);
       }
       const candidates = [];
+      // 开屏立绘（对齐哔哩主题模块）：优先集齐奖励特典卡的 splash.full_size（自带 thumb_hash），
+      // 没有则退到卡池高稀有卡面 card_img（竖屏全图）。
+      let splashes = [];
       for (const lotteryId of lotteries) {
         const home = await apiJson("https://api.bilibili.com/x/vas/dlc_act/lottery_home_detail?act_id=" + item.item_id + "&lottery_id=" + lotteryId);
         const collect = (home && home.collect_list) || {};
         for (const entry of [...(collect.collect_chain || []), ...(collect.collect_infos || [])]) {
+          const full = entry.card_item && entry.card_item.card_type_info && entry.card_item.card_type_info.splash && entry.card_item.card_type_info.splash.resource && entry.card_item.card_type_info.splash.resource.full_size;
+          if (full && full.thumb && !splashes.some(splash => splash.url === full.thumb)) {
+            splashes.push({ url: full.thumb, hash: full.thumb_hash || "", size: full.thumb_size || 0, name: entry.redeem_item_name || entry.name || item.name });
+          }
           const ids = String(entry.redeem_item_id || "");
           if (!ids || !(ids.includes("&") || entry.redeem_item_type === 5 || /主题|装扮/.test(entry.redeem_item_name || "") || /主题/.test(entry.redeem_item_type_name || ""))) continue;
           candidates.push(entry);
         }
+        if (!splashes.length && home && Array.isArray(home.item_list)) {
+          const cards = home.item_list
+            .map(entry => entry.card_info || entry.card_item || {})
+            .filter(card => card.card_img && Number(card.height) > Number(card.width))
+            .sort((a, b) => (Number(b.card_scarcity) || 0) - (Number(a.card_scarcity) || 0));
+          const high = cards.filter(card => (Number(card.card_scarcity) || 0) >= 30);
+          splashes = (high.length ? high : cards).slice(0, 3).map(card => ({ url: card.card_img, hash: "", size: 0, name: card.card_name || item.name }));
+        }
         if (candidates.length) break;
       }
+      splashes = splashes.slice(0, 12);
       candidates.sort((a, b) => (/动态/.test(b.redeem_item_type_name || b.redeem_item_name || "") ? 1 : 0) - (/动态/.test(a.redeem_item_type_name || a.redeem_item_name || "") ? 1 : 0));
       for (const candidate of candidates) {
         const suitItems = { skin: [], loading: [], play_icon: [] };
@@ -976,11 +1013,17 @@ ${filters(["综合排序", "销量", "最新"], 2)}
           const data = await apiJson("https://api.bilibili.com/x/garb/v2/user/suit/benefit?item_id=" + id + "&part=space_bg");
           if (!data || !data.properties) continue;
           const entry = { item_id: data.item_id, name: data.name, properties: data.properties };
+          if (!splashes.length) {
+            for (let i = 1; i <= 12; i++) {
+              const portrait = data.properties["image" + i + "_portrait"];
+              if (portrait && !splashes.some(splash => splash.url === portrait)) splashes.push({ url: portrait, hash: "", size: 0, name: data.name || item.name });
+            }
+          }
           if (data.part_id === 9 && data.properties.package_url) suitItems.skin.push(entry);
           else if (data.part_id === 10 && data.properties.loading_url) suitItems.loading.push(entry);
           else if (data.part_id === 11) suitItems.play_icon.push({ item_id: data.item_id, name: data.name, properties: { icon: data.properties.static_icon_image || "", drag_icon: data.properties.squared_image || "", drag_left_png: data.properties.drag_left_png || "", middle_png: data.properties.middle_png || "", drag_right_png: data.properties.drag_right_png || "" } });
         }
-        if (suitItems.skin.length) return { code: 0, data: { item_id: item.item_id, kind: "dlc", name: item.name, suit_items: suitItems } };
+        if (suitItems.skin.length) return { code: 0, data: { item_id: item.item_id, kind: "dlc", name: item.name, suit_items: suitItems, splashes: splashes.length ? splashes : null } };
       }
       return null;
     }

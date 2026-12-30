@@ -1273,6 +1273,151 @@ function fixMine(data, settings) {
 	return changed;
 }
 
+// 开屏装扮注入（对齐哔哩主题模块 chaoscard）：拦截 /x/v2/splash/brand/list，
+// 把选肤时存下的 splashes 全屏立绘借壳官方 id 独占写入 list+preload；
+// 没选带开屏的装扮时保持原 jq 的清空去广告行为。
+function wipeSplashBrand(body) {
+	if (!body.data || typeof body.data !== "object") return body;
+	for (const key of ["account", "preload", "show"]) if (key in body.data) body.data[key] = null;
+	if ("event_list" in body.data) body.data.event_list = [];
+	if ("max_time" in body.data) body.data.max_time = 0;
+	if ("min_interval" in body.data) body.data.min_interval = 31536000;
+	if ("pull_interval" in body.data) body.data.pull_interval = 31536000;
+	if (Array.isArray(body.data.list)) body.data.list = [];
+	return body;
+}
+
+function probeSplashMeta(url) {
+	return new Promise(resolve => {
+		let settled = false;
+		const finish = value => {
+			if (settled) return;
+			settled = true;
+			resolve(value);
+		};
+		if (typeof setTimeout === "function") setTimeout(() => finish(null), 3000);
+		try {
+			$httpClient.get({ url, headers: { Range: "bytes=0-0", "User-Agent": "Mozilla/5.0" }, timeout: 3 }, (error, response) => {
+				if (error || !response || !response.headers) return finish(null);
+				const headers = {};
+				for (const key of Object.keys(response.headers)) headers[key.toLowerCase()] = response.headers[key];
+				let hash = String(headers.etag || headers["content-md5"] || "").replace(/["']/g, "").trim().toLowerCase();
+				if (!/^[a-f0-9]{32}$/.test(hash)) hash = "";
+				let size = 0;
+				const range = String(headers["content-range"] || "").match(/\/(\d+)/);
+				if (range) size = Number(range[1]) || 0;
+				finish(hash || size ? { hash, size } : null);
+			});
+		} catch {
+			finish(null);
+		}
+	});
+}
+
+async function handleSplashBrand() {
+	let body = null;
+	try {
+		body = JSON.parse($response.body);
+	} catch {}
+	if (!body || typeof body !== "object") {
+		$done({});
+		return;
+	}
+	let skin = null;
+	try {
+		const stored = $persistentStore.read("BiliBiliEx.Skin");
+		if (stored) skin = JSON.parse(stored);
+	} catch {}
+	const images = skin && Array.isArray(skin.splashes)
+		? skin.splashes.filter(item => item && typeof item.url === "string").slice(0, 12).map(item => ({ url: item.url, hash: /^[a-f0-9]{32}$/i.test(item.hash || "") ? item.hash.toLowerCase() : "", size: Number(item.size) || 0, name: item.name || "" }))
+		: [];
+	if (!loadSettings().unlockPaidGarment || !images.length) {
+		$done({ body: JSON.stringify(wipeSplashBrand(body)) });
+		return;
+	}
+	// thumb_hash/size 缺失客户端校验会丢弃：Range 探测 ETag 补齐，带持久化缓存（neon 统筹建议）。
+	let cache = {};
+	try {
+		cache = JSON.parse($persistentStore.read("BiliBiliEx.SplashMeta") || "{}") || {};
+	} catch {}
+	let cacheChanged = false;
+	await Promise.all(images.map(async image => {
+		if (image.hash && image.size) return;
+		const cached = cache[image.url];
+		if (cached && cached.hash) {
+			image.hash = cached.hash;
+			image.size = cached.size || image.size;
+			return;
+		}
+		const meta = await probeSplashMeta(image.url);
+		if (meta) {
+			if (meta.hash && !image.hash) image.hash = meta.hash;
+			if (meta.size) image.size = meta.size;
+			if (image.hash) {
+				cache[image.url] = { hash: image.hash, size: image.size };
+				cacheChanged = true;
+			}
+		}
+	}));
+	if (cacheChanged) {
+		const keys = Object.keys(cache);
+		if (keys.length > 30) for (const key of keys.slice(0, keys.length - 25)) delete cache[key];
+		try {
+			$persistentStore.write(JSON.stringify(cache), "BiliBiliEx.SplashMeta");
+		} catch {}
+	}
+	// 未购买自选开屏时官方回 code:-400，强制 0 客户端才入库。
+	body.code = 0;
+	body.message = "0";
+	if (!body.data || typeof body.data !== "object") body.data = {};
+	const origList = Array.isArray(body.data.list) ? body.data.list : [];
+	const origShow = body.data.preload && body.data.preload[0] && Array.isArray(body.data.preload[0].show) ? body.data.preload[0].show : [];
+	const baseId = (origShow[0] && origShow[0].id) || (origList[0] && origList[0].id) || 145;
+	const themeName = skin.name || "个性装扮";
+	const isMulti = images.length > 1;
+	const brandItems = images.map((image, index) => ({
+		id: origList[index] && origList[index].id ? origList[index].id : baseId + index,
+		thumb: image.url,
+		thumb_hash: image.hash || "",
+		thumb_size: image.size || 200000,
+		logo_url: "https://i0.hdslb.com/bfs/archive/1b1a8a4fc78a3b1b2992402ebdc19808b9d251ed.png",
+		logo_hash: "87f2da855046aa0a69a375f1c4c7e3b6",
+		logo_size: 23686,
+		mode: "full",
+		thumb_name: isMulti ? `${themeName} #${index + 1}` : themeName,
+		source: "brand",
+		show_logo: true,
+	}));
+	body.data.list = brandItems;
+	const now = Math.floor(Date.now() / 1000);
+	const beginTime = now - 3600;
+	const endTime = now + 86400 * 30;
+	body.data.preload = [{
+		show: brandItems.map(item => ({
+			id: item.id,
+			begin_time: beginTime,
+			end_time: endTime,
+			probability: isMulti ? Math.floor(100 / brandItems.length) : 100,
+			duration: 1000,
+			mode: "full",
+			show_logo: true,
+			logo_position: "center",
+			new_splash: false,
+			categories: null,
+			initial_push_time: 0,
+			source: "brand",
+		})),
+		pull_interval: 1800,
+		forcibly: true,
+		rule: isMulti ? "random" : "order",
+		begin_time: beginTime,
+		end_time: endTime,
+		force_show_times: 3,
+		show_hash: "999999",
+	}];
+	$done({ body: JSON.stringify(body) });
+}
+
 function main() {
 	const isTab = pathname === "/x/resource/show/tab/v2";
 	const isMine = pathname === "/x/v2/account/mine" || pathname === "/x/v2/account/mine/ipad";
@@ -1282,6 +1427,10 @@ function main() {
 	const isSkin = pathname === "/x/resource/show/skin";
 	const isTopic = pathname === "/topic_svr/v1/topic_svr";
 	const isUpList = pathname === "/dynamic_svr/v1/dynamic_svr/mix_uplist";
+	if (pathname === "/x/v2/splash/brand/list") {
+		handleSplashBrand();
+		return;
+	}
 	if (isTopic || isUpList) {
 		const settings = loadSettings();
 		if (isTopic ? settings.followingHotTopics : settings.followingMostVisited) {
@@ -1417,7 +1566,7 @@ main();
 (function () {
 	const url = new URL($request.url);
 	const pathname = url.pathname;
-	if (pathname === "/x/resource/show/tab/v2" || pathname === "/x/v2/account/mine" || pathname === "/x/v2/account/mine/ipad" || pathname === "/x/v2/search/square" || pathname === "/xlive/app-interface/v2/index/feed" || pathname === "/x/v2/feed/index" || pathname === "/x/v2/feed/index/story" || pathname === "/x/resource/show/skin" || pathname === "/topic_svr/v1/topic_svr" || pathname === "/dynamic_svr/v1/dynamic_svr/mix_uplist") {
+	if (pathname === "/x/resource/show/tab/v2" || pathname === "/x/v2/account/mine" || pathname === "/x/v2/account/mine/ipad" || pathname === "/x/v2/search/square" || pathname === "/xlive/app-interface/v2/index/feed" || pathname === "/x/v2/feed/index" || pathname === "/x/v2/feed/index/story" || pathname === "/x/resource/show/skin" || pathname === "/x/v2/splash/brand/list" || pathname === "/topic_svr/v1/topic_svr" || pathname === "/dynamic_svr/v1/dynamic_svr/mix_uplist") {
 		runEnhancedResponse(pathname);
 	} else {
 		runAdblockResponse(url);
