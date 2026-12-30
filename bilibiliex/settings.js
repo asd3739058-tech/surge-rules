@@ -497,8 +497,10 @@ function garbGet(path, done) {
 
 function skinItems(list) {
 	return (Array.isArray(list) ? list : [])
-		.filter(item => item && item.part_id === 6 && item.item_id && item.name)
-		.map(item => ({ item_id: item.item_id, name: item.name, cover: (item.properties && item.properties.image_cover) || "" }));
+		.filter(item => item && item.name && (item.part_id === 6 ? item.item_id : item.part_id === 0 && item.properties && item.properties.type === "dlc_act" && item.properties.dlc_act_id))
+		.map(item => item.part_id === 6
+			? { item_id: item.item_id, name: item.name, cover: (item.properties && item.properties.image_cover) || "" }
+			: { item_id: Number(item.properties.dlc_act_id), kind: "dlc", name: item.name, cover: item.properties.image_cover || "" });
 }
 
 function assembleSkin(detail, mode) {
@@ -548,7 +550,7 @@ function assembleSkin(detail, mode) {
 		middle_png: playProperties.middle_png || "",
 		drag_right_png: playProperties.drag_right_png || "",
 	};
-	return { item_id: detail.data.item_id, name: detail.data.name || skin.name, user_equip: userEquip, load_equip: loadEquip, player_icon: Object.values(playerIcon).some(Boolean) ? playerIcon : null };
+	return { item_id: detail.data.item_id, kind: detail.data.kind || "suit", name: detail.data.name || skin.name, user_equip: userEquip, load_equip: loadEquip, player_icon: Object.values(playerIcon).some(Boolean) ? playerIcon : null };
 }
 
 function skinModes(detail) {
@@ -849,7 +851,7 @@ function renderSkinPage() {
         <button type="button" id="reset">恢复默认</button>
       </div>
       <div class="categories" id="categories" role="group" aria-label="分类">
-${filters(["全部", "游戏", "虚拟", "原创", "动画", "影视综", "自有IP", "赛事", "娱乐"])}
+${filters(["全部", "游戏", "虚拟", "原创", "动画", "影视综", "自有IP", "赛事", "娱乐", "收藏集"])}
       </div>
       <div class="sort" id="sort" role="group" aria-label="排序">
 ${filters(["综合排序", "销量", "最新"], 2)}
@@ -942,6 +944,47 @@ ${filters(["综合排序", "销量", "最新"], 2)}
       while (cache.size > 20) cache.delete(cache.keys().next().value);
     }
 
+    async function apiJson(url) {
+      const response = await fetch(url + (url.includes("?") ? "&" : "?") + "_ts=" + Date.now(), { cache: "no-store" });
+      const body = await response.json();
+      return body && body.code === 0 ? body.data : null;
+    }
+
+    // 收藏集（数字藏品）没有 suit/detail：主题套装藏在集齐奖励 redeem 里，
+    // 子项逐个走 benefit 接口（免登录，part 参数必填）组装成等价 detail。
+    async function probeDlc(item) {
+      let lotteries = item.lottery_id ? [item.lottery_id] : [];
+      if (!lotteries.length) {
+        const basic = await apiJson("https://api.bilibili.com/x/vas/dlc_act/act/basic?act_id=" + item.item_id);
+        lotteries = ((basic && basic.lottery_list) || []).map(entry => entry.lottery_id).filter(Boolean);
+      }
+      const candidates = [];
+      for (const lotteryId of lotteries) {
+        const home = await apiJson("https://api.bilibili.com/x/vas/dlc_act/lottery_home_detail?act_id=" + item.item_id + "&lottery_id=" + lotteryId);
+        const collect = (home && home.collect_list) || {};
+        for (const entry of [...(collect.collect_chain || []), ...(collect.collect_infos || [])]) {
+          const ids = String(entry.redeem_item_id || "");
+          if (!ids || !(ids.includes("&") || entry.redeem_item_type === 5 || /主题|装扮/.test(entry.redeem_item_name || "") || /主题/.test(entry.redeem_item_type_name || ""))) continue;
+          candidates.push(entry);
+        }
+        if (candidates.length) break;
+      }
+      candidates.sort((a, b) => (/动态/.test(b.redeem_item_type_name || b.redeem_item_name || "") ? 1 : 0) - (/动态/.test(a.redeem_item_type_name || a.redeem_item_name || "") ? 1 : 0));
+      for (const candidate of candidates) {
+        const suitItems = { skin: [], loading: [], play_icon: [] };
+        for (const id of String(candidate.redeem_item_id).split("&").filter(Boolean)) {
+          const data = await apiJson("https://api.bilibili.com/x/garb/v2/user/suit/benefit?item_id=" + id + "&part=space_bg");
+          if (!data || !data.properties) continue;
+          const entry = { item_id: data.item_id, name: data.name, properties: data.properties };
+          if (data.part_id === 9 && data.properties.package_url) suitItems.skin.push(entry);
+          else if (data.part_id === 10 && data.properties.loading_url) suitItems.loading.push(entry);
+          else if (data.part_id === 11) suitItems.play_icon.push({ item_id: data.item_id, name: data.name, properties: { icon: data.properties.static_icon_image || "", drag_icon: data.properties.squared_image || "", drag_left_png: data.properties.drag_left_png || "", middle_png: data.properties.middle_png || "", drag_right_png: data.properties.drag_right_png || "" } });
+        }
+        if (suitItems.skin.length) return { code: 0, data: { item_id: item.item_id, kind: "dlc", name: item.name, suit_items: suitItems } };
+      }
+      return null;
+    }
+
     async function probe(item, seq) {
       if (modeCache.has(item.item_id)) {
         applyModes(item, modeCache.get(item.item_id));
@@ -951,6 +994,16 @@ ${filters(["综合排序", "销量", "最新"], 2)}
       let modes = [];
       let ok = false;
       try {
+        if (item.kind === "dlc") {
+          const detail = await probeDlc(item);
+          if (detail) {
+            const skins = detail.data.suit_items.skin;
+            const found = [...new Set(skins.map(entry => entry.properties && entry.properties.color_mode).filter(mode => mode === "light" || mode === "dark"))];
+            modes = found.length === 2 ? found : [];
+            ok = true;
+            cachePut(detailCache, item.item_id, detail);
+          } else if (seq === chooseSeq) toast("该收藏集没有主题套装");
+        } else {
         // 直连 api.bilibili.com（CORS 已允许 app.bilibili.com 源），
         // 绕开 Surge 脚本内 $httpClient 回调不触发导致皮肤页一直加载中。
         const response = await fetch("https://api.bilibili.com/x/garb/v2/mall/suit/detail?item_id=" + item.item_id + "&_ts=" + Date.now(), { cache: "no-store" });
@@ -961,6 +1014,7 @@ ${filters(["综合排序", "销量", "最新"], 2)}
           modes = found.length === 2 ? found : [];
           ok = true;
           cachePut(detailCache, item.item_id, detail);
+        }
         }
       } catch {}
       if (ok) cachePut(modeCache, item.item_id, modes);
@@ -1056,21 +1110,22 @@ ${filters(["综合排序", "销量", "最新"], 2)}
       statusText.textContent = "加载中…";
       const url = (state.keyword
         ? "https://api.bilibili.com/x/garb/v2/mall/home/search?key_word=" + encodeURIComponent(state.keyword) + "&ps=20&pn=" + state.page
-        : "https://api.bilibili.com/x/garb/vas/goods/list?anchor_id=" + encodeURIComponent(state.anchor) + "&ps=20&biz_type=1&group_id_v2=" + state.group + "&sort_type=" + state.sort) + "&_ts=" + Date.now();
+        : "https://api.bilibili.com/x/garb/vas/goods/list?anchor_id=" + encodeURIComponent(state.anchor) + "&ps=20&biz_type=" + (state.group === "9" ? "4&group_id_v2=0" : "1&group_id_v2=" + state.group) + "&sort_type=" + state.sort) + "&_ts=" + Date.now();
       try {
         const response = await fetch(url, { cache: "no-store" });
         const body = await response.json();
         const result = body && body.code === 0 && body.data ? (state.keyword
-          ? { ok: true, items: (Array.isArray(body.data.list) ? body.data.list : []).filter(item => item && item.part_id === 6 && item.item_id && item.name).map(item => ({ item_id: item.item_id, name: item.name, cover: (item.properties && item.properties.image_cover) || "" })) }
-          : Array.isArray(body.data.list) ? { ok: true, items: body.data.list.filter(item => item && item.item_id && item.name).map(item => ({ item_id: item.item_id, name: item.name, cover: item.cover || "" })), anchor_id: body.data.anchor_id == null ? "" : String(body.data.anchor_id), has_more: body.data.has_more === true || Number(body.data.has_more) === 1 } : { ok: false })
+          ? { ok: true, items: (Array.isArray(body.data.list) ? body.data.list : []).filter(item => item && item.name && (item.part_id === 6 ? item.item_id : item.part_id === 0 && item.properties && item.properties.type === "dlc_act" && item.properties.dlc_act_id)).map(item => item.part_id === 6 ? { item_id: item.item_id, name: item.name, cover: (item.properties && item.properties.image_cover) || "" } : { item_id: Number(item.properties.dlc_act_id), kind: "dlc", name: item.name.replace(/-[^-]*$/, ""), cover: item.properties.image_cover || "" }) }
+          : Array.isArray(body.data.list) ? { ok: true, items: body.data.list.filter(item => item && item.item_id && item.name).map(item => state.group === "9" ? { item_id: item.item_id, kind: "dlc", lottery_id: item.sub_item_id || 0, name: item.name, cover: item.cover || "" } : { item_id: item.item_id, name: item.name, cover: item.cover || "" }), anchor_id: body.data.anchor_id == null ? "" : String(body.data.anchor_id), has_more: body.data.has_more === true || Number(body.data.has_more) === 1 } : { ok: false })
           : { ok: false };
         if (state !== query) return;
         if (!result.ok || !Array.isArray(result.items)) throw new Error();
         const before = state.ids.size;
         for (const item of result.items) {
           item.item_id = Number(item.item_id);
-          if (!item.item_id || state.ids.has(item.item_id)) continue;
-          state.ids.add(item.item_id);
+          const key = (item.kind || "suit") + ":" + item.item_id;
+          if (!item.item_id || state.ids.has(key)) continue;
+          state.ids.add(key);
           render(item);
         }
         if (state.keyword) {
