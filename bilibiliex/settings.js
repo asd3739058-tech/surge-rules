@@ -234,6 +234,32 @@ function readSkin() {
 	return skin && typeof skin.name === "string" ? skin : null;
 }
 
+// 限定套（如「神明的双生诗」）官方搜索接口查不到、goods/list 也不收录，
+// 但哔哩主题模块之前捕获缓存过一套在 $persistentStore["BiliTheme"]，
+// 同一 Surge 存储可直接读回，搜索命中时置顶展示、按 benefit ids 组装。
+function readCachedTheme() {
+	try {
+		const stored = $persistentStore.read("BiliTheme");
+		if (!stored) return null;
+		const theme = typeof stored === "string" ? JSON.parse(stored) : stored;
+		const t = theme && theme.item_id ? theme : theme && theme.config && theme.config.skin;
+		if (!t || !t.name) return null;
+		const ids = (Array.isArray(t.ids) ? t.ids : String(t.ids || "").split("&")).map(String).filter(Boolean);
+		const actId = Number(t.act_id) || 0;
+		const suitId = Number(t.suit_id) || 0;
+		return {
+			item_id: actId || suitId || Number(ids[0]) || Number(t.item_id) || 0,
+			kind: actId ? "dlc" : suitId ? "suit" : "cached",
+			name: String(t.name),
+			cover: typeof t.cover === "string" ? t.cover : "",
+			benefit_ids: ids,
+			splashes: Array.isArray(t.splashes) ? t.splashes.filter(s => s && s.url).map(s => ({ url: s.url, hash: s.hash || "", size: Number(s.size) || 0, name: s.name || String(t.name) })) : null,
+		};
+	} catch {
+		return null;
+	}
+}
+
 function renderPage(values) {
 	const optionsHtml = PCDN_OPTIONS.map(
 		(label, index) => `            <option value="${index}"${values.pcdnHost === index ? " selected" : ""}>${index} ${escapeHtml(label)}</option>`,
@@ -610,6 +636,7 @@ function trimDetail(detail) {
 
 function renderSkinPage() {
 	const skin = readSkin();
+	const cachedTheme = readCachedTheme();
 	const filters = (labels, active = 0) => labels.map((label, index) => `        <button type="button" value="${index}" aria-pressed="${index === active}">${label}</button>`).join("\n");
 	return `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -915,6 +942,7 @@ ${filters(["综合排序", "销量", "最新"], 2)}
     const cancel = byId("cancel");
     const retry = byId("retry");
     const statusText = byId("status");
+    const cachedTheme = ${JSON.stringify(cachedTheme)};
     let currentId = ${skin ? Number(skin.item_id) || 0 : 0};
     let currentMode = ${JSON.stringify(skin && skin.user_equip && skin.user_equip.data ? skin.user_equip.data.color_mode || "" : "")};
     let pending = null;
@@ -1055,7 +1083,24 @@ ${filters(["综合排序", "销量", "最新"], 2)}
       let modes = [];
       let ok = false;
       try {
-        if (item.kind === "dlc") {
+        if (item.kind === "cached") {
+          const suitItems = { skin: [], loading: [], play_icon: [] };
+          for (const id of item.benefit_ids || []) {
+            const data = await apiJson("https://api.bilibili.com/x/garb/v2/user/suit/benefit?item_id=" + id + "&part=space_bg");
+            if (!data || !data.properties) continue;
+            const entry = { item_id: data.item_id, name: data.name, properties: data.properties };
+            if (data.part_id === 9 && data.properties.package_url) suitItems.skin.push(entry);
+            else if (data.part_id === 10 && data.properties.loading_url) suitItems.loading.push(entry);
+            else if (data.part_id === 11) suitItems.play_icon.push({ item_id: data.item_id, name: data.name, properties: { icon: data.properties.static_icon_image || "", drag_icon: data.properties.squared_image || "", drag_left_png: data.properties.drag_left_png || "", middle_png: data.properties.middle_png || "", drag_right_png: data.properties.drag_right_png || "" } });
+          }
+          if (suitItems.skin.length) {
+            const detail = { code: 0, data: { item_id: item.item_id, kind: "cached", name: item.name, suit_items: suitItems, splashes: item.splashes && item.splashes.length ? await enrichSplashes(item.splashes) : null } };
+            const found = [...new Set(suitItems.skin.map(entry => entry.properties && entry.properties.color_mode).filter(mode => mode === "light" || mode === "dark"))];
+            modes = found.length === 2 ? found : [];
+            ok = true;
+            cachePut(detailCache, item.item_id, detail);
+          } else if (seq === chooseSeq) toast("缓存套装素材已失效");
+        } else if (item.kind === "dlc") {
           const detail = await probeDlc(item);
           if (detail) {
             const skins = detail.data.suit_items.skin;
@@ -1220,6 +1265,11 @@ ${filters(["综合排序", "销量", "最新"], 2)}
     function restart(value, group, order) {
       query = { keyword: value, group, sort: order, page: 1, anchor: "", anchors: new Set(), ids: new Set(), loading: false, done: false };
       grid.textContent = "";
+      // 限定套官方搜索缺失：之前缓存的那套命中关键词时置顶
+      if (value && cachedTheme && cachedTheme.name.includes(value)) {
+        query.ids.add((cachedTheme.kind || "suit") + ":" + cachedTheme.item_id);
+        render(cachedTheme);
+      }
       for (const button of categories.children) button.setAttribute("aria-pressed", !value && button.value === group);
       for (const button of sort.children) button.setAttribute("aria-pressed", !value && button.value === order);
       window.scrollTo(0, 0);
