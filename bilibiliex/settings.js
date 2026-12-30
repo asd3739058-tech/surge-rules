@@ -634,9 +634,23 @@ function trimDetail(detail) {
 	};
 }
 
+function readThemeHistory() {
+	// 主题模块缓存只有一份、会被后选的覆盖；每次打开皮肤页把当前缓存并入历史，活动限定套不再丢。
+	let history = [];
+	try { history = JSON.parse($persistentStore.read("BiliBiliEx.ThemeHistory") || "[]"); } catch {}
+	if (!Array.isArray(history)) history = [];
+	const cached = readCachedTheme();
+	if (cached && cached.name && !history.some(item => item && item.name === cached.name && String(item.item_id) === String(cached.item_id))) {
+		history.unshift(cached);
+		history = history.slice(0, 50);
+		try { $persistentStore.write(JSON.stringify(history), "BiliBiliEx.ThemeHistory"); } catch {}
+	}
+	return history;
+}
+
 function renderSkinPage() {
 	const skin = readSkin();
-	const cachedTheme = readCachedTheme();
+	const cachedThemes = readThemeHistory();
 	const filters = (labels, active = 0) => labels.map((label, index) => `        <button type="button" value="${index}" aria-pressed="${index === active}">${label}</button>`).join("\n");
 	return `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -942,7 +956,7 @@ ${filters(["综合排序", "销量", "最新"], 2)}
     const cancel = byId("cancel");
     const retry = byId("retry");
     const statusText = byId("status");
-    const cachedTheme = ${JSON.stringify(cachedTheme)};
+    const cachedThemes = ${JSON.stringify(cachedThemes)};
     let currentId = ${skin ? Number(skin.item_id) || 0 : 0};
     let currentMode = ${JSON.stringify(skin && skin.user_equip && skin.user_equip.data ? skin.user_equip.data.color_mode || "" : "")};
     let pending = null;
@@ -1213,41 +1227,99 @@ ${filters(["综合排序", "销量", "最新"], 2)}
       grid.appendChild(button);
     }
 
+    // 实时全量搜索：官方搜索接口不索引活动限定/部分收藏集，
+    // 改为并行扫 goods/list 装扮(biz=1)+收藏集(biz=4) 全量索引(ps=100)本地过滤，
+    // 最新上架/最新收藏集都在索引里；索引内存缓存 10 分钟。
+    let indexCache = null;
+    let indexAt = 0;
+    async function fetchIndex() {
+      if (indexCache && Date.now() - indexAt < 600000) return indexCache;
+      const jobs = [];
+      for (let anchor = 0; anchor <= 3400; anchor += 100) jobs.push({ biz: 1, anchor });
+      for (let anchor = 0; anchor <= 1900; anchor += 100) jobs.push({ biz: 4, anchor });
+      const items = [];
+      for (let i = 0; i < jobs.length; i += 8) {
+        const batch = await Promise.all(jobs.slice(i, i + 8).map(async job => {
+          try {
+            const response = await fetch("https://api.bilibili.com/x/garb/vas/goods/list?anchor_id=" + job.anchor + "&ps=100&biz_type=" + job.biz + "&group_id_v2=0&sort_type=2&_ts=" + Date.now(), { cache: "no-store" });
+            const body = await response.json();
+            return { biz: job.biz, list: body && body.code === 0 && body.data && Array.isArray(body.data.list) ? body.data.list : [] };
+          } catch { return { biz: job.biz, list: [] }; }
+        }));
+        for (const entry of batch) for (const item of entry.list) {
+          if (!item || !item.item_id || !item.name) continue;
+          items.push(entry.biz === 4
+            ? { item_id: Number(item.item_id), kind: "dlc", lottery_id: item.sub_item_id || 0, name: item.name, cover: item.cover || "" }
+            : { item_id: Number(item.item_id), name: item.name, cover: item.cover || "" });
+        }
+        statusText.textContent = "实时索引中… " + Math.min(i + 8, jobs.length) + "/" + jobs.length;
+      }
+      indexCache = items;
+      indexAt = Date.now();
+      return items;
+    }
+
     async function load() {
       const state = query;
       if (state.loading || state.done) return;
       state.loading = true;
       retry.hidden = true;
       statusText.textContent = "加载中…";
-      const url = (state.keyword
-        ? "https://api.bilibili.com/x/garb/v2/mall/home/search?key_word=" + encodeURIComponent(state.keyword) + "&ps=20&pn=" + state.page
-        : "https://api.bilibili.com/x/garb/vas/goods/list?anchor_id=" + encodeURIComponent(state.anchor) + "&ps=20&biz_type=" + (state.group === "9" ? "4&group_id_v2=0" : "1&group_id_v2=" + state.group) + "&sort_type=" + state.sort) + "&_ts=" + Date.now();
       try {
+        if (state.keyword) {
+          const norm = text => String(text || "").toLowerCase().replace(/[\s・·\-—_]/g, "");
+          const key = norm(state.keyword);
+          const [official, index] = await Promise.all([
+            (async () => {
+              const out = [];
+              for (let pn = 1; pn <= 5; pn++) {
+                try {
+                  const response = await fetch("https://api.bilibili.com/x/garb/v2/mall/home/search?key_word=" + encodeURIComponent(state.keyword) + "&ps=20&pn=" + pn + "&_ts=" + Date.now(), { cache: "no-store" });
+                  const body = await response.json();
+                  const list = body && body.code === 0 && body.data && Array.isArray(body.data.list) ? body.data.list : [];
+                  for (const item of list) {
+                    if (!item || !item.name) continue;
+                    if (item.part_id === 6 && item.item_id) out.push({ item_id: Number(item.item_id), name: item.name, cover: (item.properties && item.properties.image_cover) || "" });
+                    else if (item.part_id === 0 && item.properties && item.properties.type === "dlc_act" && item.properties.dlc_act_id) out.push({ item_id: Number(item.properties.dlc_act_id), kind: "dlc", name: item.name.replace(/-[^-]*$/, ""), cover: item.properties.image_cover || "" });
+                  }
+                  if (list.length < 20) break;
+                } catch { break; }
+              }
+              return out;
+            })(),
+            fetchIndex(),
+          ]);
+          if (state !== query) return;
+          const hits = [...official, ...index.filter(item => norm(item.name).includes(key))];
+          for (const item of hits) {
+            const dedupe = (item.kind || "suit") + ":" + item.item_id;
+            if (!item.item_id || state.ids.has(dedupe)) continue;
+            state.ids.add(dedupe);
+            render(item);
+          }
+          state.done = true;
+          statusText.textContent = state.ids.size ? "已经到底了" : "没有找到相关套装（活动限定需 ID 或先在活动页捕获）";
+          return;
+        }
+        const url = "https://api.bilibili.com/x/garb/vas/goods/list?anchor_id=" + encodeURIComponent(state.anchor) + "&ps=20&biz_type=" + (state.group === "9" ? "4&group_id_v2=0" : "1&group_id_v2=" + state.group) + "&sort_type=" + state.sort + "&_ts=" + Date.now();
         const response = await fetch(url, { cache: "no-store" });
         const body = await response.json();
-        const result = body && body.code === 0 && body.data ? (state.keyword
-          ? { ok: true, items: (Array.isArray(body.data.list) ? body.data.list : []).filter(item => item && item.name && (item.part_id === 6 ? item.item_id : item.part_id === 0 && item.properties && item.properties.type === "dlc_act" && item.properties.dlc_act_id)).map(item => item.part_id === 6 ? { item_id: item.item_id, name: item.name, cover: (item.properties && item.properties.image_cover) || "" } : { item_id: Number(item.properties.dlc_act_id), kind: "dlc", name: item.name.replace(/-[^-]*$/, ""), cover: item.properties.image_cover || "" }) }
-          : Array.isArray(body.data.list) ? { ok: true, items: body.data.list.filter(item => item && item.item_id && item.name).map(item => state.group === "9" ? { item_id: item.item_id, kind: "dlc", lottery_id: item.sub_item_id || 0, name: item.name, cover: item.cover || "" } : { item_id: item.item_id, name: item.name, cover: item.cover || "" }), anchor_id: body.data.anchor_id == null ? "" : String(body.data.anchor_id), has_more: body.data.has_more === true || Number(body.data.has_more) === 1 } : { ok: false })
+        const result = body && body.code === 0 && body.data && Array.isArray(body.data.list)
+          ? { ok: true, items: body.data.list.filter(item => item && item.item_id && item.name).map(item => state.group === "9" ? { item_id: item.item_id, kind: "dlc", lottery_id: item.sub_item_id || 0, name: item.name, cover: item.cover || "" } : { item_id: item.item_id, name: item.name, cover: item.cover || "" }), anchor_id: body.data.anchor_id == null ? "" : String(body.data.anchor_id), has_more: body.data.has_more === true || Number(body.data.has_more) === 1 }
           : { ok: false };
         if (state !== query) return;
-        if (!result.ok || !Array.isArray(result.items)) throw new Error();
-        const before = state.ids.size;
+        if (!result.ok) throw new Error();
         for (const item of result.items) {
           item.item_id = Number(item.item_id);
-          const key = (item.kind || "suit") + ":" + item.item_id;
-          if (!item.item_id || state.ids.has(key)) continue;
-          state.ids.add(key);
+          const dedupe = (item.kind || "suit") + ":" + item.item_id;
+          if (!item.item_id || state.ids.has(dedupe)) continue;
+          state.ids.add(dedupe);
           render(item);
         }
-        if (state.keyword) {
-          state.page++;
-          state.done = state.ids.size === before;
-        } else {
-          state.anchors.add(state.anchor);
-          state.anchor = result.anchor_id;
-          state.done = !result.has_more || !state.anchor || state.anchors.has(state.anchor);
-        }
-        statusText.textContent = state.done ? (state.ids.size ? "已经到底了" : state.keyword ? "没有找到相关套装" : "暂无套装") : "";
+        state.anchors.add(state.anchor);
+        state.anchor = result.anchor_id;
+        state.done = !result.has_more || !state.anchor || state.anchors.has(state.anchor);
+        statusText.textContent = state.done ? (state.ids.size ? "已经到底了" : "暂无套装") : "";
         requestAnimationFrame(checkBottom);
       } catch {
         if (state !== query) return;
@@ -1266,8 +1338,11 @@ ${filters(["综合排序", "销量", "最新"], 2)}
       query = { keyword: value, group, sort: order, page: 1, anchor: "", anchors: new Set(), ids: new Set(), loading: false, done: false };
       grid.textContent = "";
       // 限定套官方搜索缺失：之前缓存的那套命中关键词时置顶
-      if (value && cachedTheme && cachedTheme.name.includes(value)) {
-        query.ids.add((cachedTheme.kind || "suit") + ":" + cachedTheme.item_id);
+      if (value) for (const cachedTheme of cachedThemes) {
+        if (!cachedTheme.name.includes(value)) continue;
+        const key = (cachedTheme.kind || "suit") + ":" + cachedTheme.item_id;
+        if (query.ids.has(key)) continue;
+        query.ids.add(key);
         render(cachedTheme);
       }
       // 活动限定装扮搜索接口不索引，但有套装 ID 时 detail 接口免登录可拉
