@@ -425,14 +425,30 @@ function runAdblockResponse(url) {
 	const GRPC_HOSTS = ["grpc.bilibili.com", "grpc.biliapi.net", "app.biliapi.net", "app.bilibili.com", "app.biliapi.com"];
 	const COMMERCIAL_URL = /https?:\/\/(?:b23\.tv\/(?:cm|mall)|cm\.bilibili\.com\/ad-showcase-h5\/?#\/goods-select)/i;
 
+	const RELATE_AD_TEXT = /红果短剧|红果免费|创作推广|立即下载|cm\.bilibili\.com|b23\.tv\/cm/i;
+	function deepTextHasAd(fields, depth) {
+		if (depth > 6) return false;
+		for (const field of fields) {
+			if (field.wt !== 2 || !field.value || field.value.length > 20000) continue;
+			let text = "";
+			try { text = textDecoder.decode(field.value); } catch { continue; }
+			if (RELATE_AD_TEXT.test(text)) return true;
+			if (field.value.length > 2) {
+				try { if (deepTextHasAd(parseFields(field.value), depth + 1)) return true; } catch {}
+			}
+		}
+		return false;
+	}
+
 	function isLegacyRelateAd(item) {
 		const goto = getString(item, 7);
-		return goto === "cm" || goto === "game" || hasField(item, 28) || Boolean(getString(item, 32));
+		return goto === "cm" || goto === "game" || hasField(item, 28) || Boolean(getString(item, 32)) || deepTextHasAd(item, 0);
 	}
 
 	function isUnifiedRelateAd(card) {
 		if ([4, 5, 11].includes(getVarint(card, 1))) return true;
 		if (hasField(card, 11)) return true;
+		if (deepTextHasAd(card, 0)) return true;
 		const basicInfo = card.find(field => field.no === 12 && field.wt === 2);
 		return Boolean(basicInfo) && Boolean(getString(parseFields(basicInfo.value), 6));
 	}
