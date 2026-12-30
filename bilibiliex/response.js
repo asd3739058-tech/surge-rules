@@ -1230,10 +1230,36 @@ function fixMine(data, settings) {
 		changed = true;
 	}
 	if (settings.hideMineVip) {
-		if ("modular_vip_section" in data && data.modular_vip_section !== null) {
-			data.modular_vip_section = null;
-			changed = true;
+		// 开通大会员横幅有三代字段，只清 modular 时客户端会回退渲染旧字段，须全删。
+		for (const key of ["vip_section", "vip_section_v2", "modular_vip_section"]) {
+			if (key in data) { delete data[key]; changed = true; }
 		}
+		const isVipBanner = item => {
+			if (!item || typeof item !== "object") return false;
+			const text = [item.title, item.name, item.text, item.desc, item.uri, item.jump_url, item.url].filter(value => typeof value === "string").join(" ");
+			return /开通大会员|大会员.*开通|vip.*banner|banner.*vip/i.test(text) || /bilibili:\/\/vip(\/|\?|$)/i.test(text);
+		};
+		for (const key of ["sections_v2", "ipad_upper_sections", "ipad_recommend_sections", "ipad_more_sections"]) {
+			if (!Array.isArray(data[key])) continue;
+			const beforeCount = data[key].length;
+			data[key] = data[key].filter(section => {
+				if (isVipBanner(section)) return false;
+				if (section && Array.isArray(section.items)) {
+					const items = section.items.filter(item => !isVipBanner(item));
+					if (items.length !== section.items.length) { section.items = items; changed = true; }
+					if (!items.length && sectionKind(section) === null) return false;
+				}
+				return true;
+			});
+			if (data[key].length !== beforeCount) changed = true;
+		}
+		try {
+			$persistentStore.write(JSON.stringify({
+				time: Date.now(),
+				keys: Object.keys(data).filter(key => /vip|banner|section/i.test(key)),
+				sections: Array.isArray(data.sections_v2) ? data.sections_v2.map(section => ({ type: section && section.type, style: section && section.style, title: section && (section.title || section.name || ""), items: section && Array.isArray(section.items) ? section.items.map(item => item && (item.title || item.name || "")).slice(0, 12) : [] })) : [],
+			}), "BiliBiliEx.MineDiag");
+		} catch {}
 	}
 	if (!Array.isArray(data.sections_v2)) {
 		if (Array.isArray(data.ipad_more_sections)) {
@@ -1302,7 +1328,7 @@ function handleSplashBrand() {
 		if (stored) skin = JSON.parse(stored);
 	} catch {}
 	const images = skin && Array.isArray(skin.splashes)
-		? skin.splashes.filter(item => item && typeof item.url === "string").slice(0, 12).map(item => ({ url: item.url, hash: /^[a-f0-9]{32}$/i.test(item.hash || "") ? item.hash.toLowerCase() : "", size: Number(item.size) || 0, name: item.name || "" }))
+		? skin.splashes.filter(item => item && typeof item.url === "string").slice(0, 6).map(item => ({ url: item.url, hash: /^[a-f0-9]{32}$/i.test(item.hash || "") ? item.hash.toLowerCase() : "", size: Number(item.size) || 0, name: item.name || "" }))
 		: [];
 	if (!loadSettings().unlockPaidGarment || !images.length) {
 		$done({ body: JSON.stringify(wipeSplashBrand(body)) });
@@ -1326,13 +1352,13 @@ function handleSplashBrand() {
 	body.code = 0;
 	body.message = "0";
 	if (!body.data || typeof body.data !== "object") body.data = {};
-	const origList = Array.isArray(body.data.list) ? body.data.list : [];
-	const origShow = body.data.preload && body.data.preload[0] && Array.isArray(body.data.preload[0].show) ? body.data.preload[0].show : [];
-	const baseId = (origShow[0] && origShow[0].id) || (origList[0] && origList[0].id) || 145;
 	const themeName = skin.name || "个性装扮";
 	const isMulti = images.length > 1;
+	// id/show_hash 按图片 hash 稳定派生：借官方 id 每次都变会让客户端当新图重下，
+	// 先白屏等下载；稳定后 preload 落盘，后续冷启动直接读缓存。
+	const stableId = (image, index) => image.hash ? 700000000 + (parseInt(image.hash.slice(0, 7), 16) % 200000000) : 700000000 + (Number(skin.item_id) % 100000000) * 10 + index;
 	const brandItems = images.map((image, index) => ({
-		id: origList[index] && origList[index].id ? origList[index].id : baseId + index,
+		id: stableId(image, index),
 		thumb: image.url,
 		thumb_hash: image.hash || "",
 		thumb_size: image.size || 200000,
@@ -1345,16 +1371,15 @@ function handleSplashBrand() {
 		show_logo: true,
 	}));
 	body.data.list = brandItems;
-	const now = Math.floor(Date.now() / 1000);
-	const beginTime = now - 3600;
-	const endTime = now + 86400 * 30;
+	const beginTime = 1577836800;
+	const endTime = 2051222400;
 	body.data.preload = [{
 		show: brandItems.map(item => ({
 			id: item.id,
 			begin_time: beginTime,
 			end_time: endTime,
-			probability: isMulti ? Math.floor(100 / brandItems.length) : 100,
-			duration: 1000,
+			probability: isMulti ? (item === brandItems[brandItems.length - 1] ? 100 - Math.floor(100 / brandItems.length) * (brandItems.length - 1) : Math.floor(100 / brandItems.length)) : 100,
+			duration: 3000,
 			mode: "full",
 			show_logo: true,
 			logo_position: "center",
@@ -1368,8 +1393,8 @@ function handleSplashBrand() {
 		rule: isMulti ? "random" : "order",
 		begin_time: beginTime,
 		end_time: endTime,
-		force_show_times: 3,
-		show_hash: "999999",
+		force_show_times: 9999,
+		show_hash: String(brandItems.reduce((acc, item) => (acc * 31 + item.id) % 1000000007, 7)),
 	}];
 	try {
 		$persistentStore.write(JSON.stringify({ time: Date.now(), name: themeName, images: brandItems.map(item => ({ id: item.id, hash: item.thumb_hash, size: item.thumb_size })) }), "BiliBiliEx.SplashDiag");

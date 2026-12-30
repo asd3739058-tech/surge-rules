@@ -1003,6 +1003,7 @@ ${filters(["综合排序", "销量", "最新"], 2)}
     const cachedThemes = ${JSON.stringify(cachedThemes)};
     let favorites = ${JSON.stringify(favorites)};
     let currentId = ${skin ? Number(skin.item_id) || 0 : 0};
+    let currentSplashes = ${JSON.stringify(skin && Array.isArray(skin.splashes) ? skin.splashes : [])};
     let currentMode = ${JSON.stringify(skin && skin.user_equip && skin.user_equip.data ? skin.user_equip.data.color_mode || "" : "")};
     let pending = null;
     let pendingMode = "";
@@ -1011,6 +1012,7 @@ ${filters(["综合排序", "销量", "最新"], 2)}
     const modeCache = new Map();
     const detailCache = new Map();
     let query;
+    let lastGroup = "0"; // 进入收藏前的分类，再点收藏直接退回这里
     let toastTimer;
 
     function toast(message) {
@@ -1064,16 +1066,45 @@ ${filters(["综合排序", "销量", "最新"], 2)}
     async function enrichSplashes(splashes) {
       if (!Array.isArray(splashes)) return splashes;
       await Promise.all(splashes.map(async splash => {
+        // hdslb 原图常 0.6-2MB，1080w 保持比例约减半，冷启动少等下载/解码。
+        if (/^https:\\/\\/[a-z0-9.-]*hdslb\\.com\\//i.test(splash.url) && !splash.url.includes("@")) {
+          splash.url += "@1080w.jpg";
+          splash.hash = "";
+          splash.size = 0;
+        }
         if (splash.size && splash.hash) return;
         try {
           const response = await fetch(splash.url, { method: "HEAD", cache: "no-store" });
           const length = Number(response.headers.get("content-length")) || 0;
           const etag = String(response.headers.get("etag") || "").replace(/["']/g, "").trim().toLowerCase();
+          // hdslb CORS 不暴露 ETag（前端恒读不到，旧版 hash 全空、客户端校验丢弃），
+          // 但暴露 Content-Md5（base64 的同一 MD5），解码成 hex 即 thumb_hash。
+          let hash = /^[a-f0-9]{32}$/.test(etag) ? etag : "";
+          if (!hash) {
+            const contentMd5 = String(response.headers.get("content-md5") || "").trim();
+            if (contentMd5) {
+              const bin = atob(contentMd5);
+              if (bin.length === 16) hash = Array.from(bin, c => c.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+            }
+          }
           if (length) splash.size = length;
-          if (!splash.hash && /^[a-f0-9]{32}$/.test(etag)) splash.hash = etag;
+          if (hash) splash.hash = hash;
         } catch {}
       }));
       return splashes;
+    }
+
+    // 存量自愈：旧版选的装扮 splashes hash 全空，进皮肤页自动补齐并写回当前皮肤。
+    async function healCurrentSplashes() {
+      if (!currentId || !currentSplashes.length) return;
+      if (!currentSplashes.some(splash => !splash.hash || !splash.size || (/hdslb\\.com\\//.test(splash.url) && !splash.url.includes("@")))) return;
+      const splashes = await enrichSplashes(currentSplashes.map(splash => ({ ...splash })));
+      if (!splashes.every(splash => splash.hash && splash.size)) return;
+      try {
+        const response = await fetch("/bilibiliEx/skin/splash-meta", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ item_id: currentId, splashes }) });
+        const result = await response.json();
+        if (result && result.ok) { currentSplashes = splashes; toast("开屏图已修复，重启哔哩哔哩两次生效"); }
+      } catch {}
     }
 
     // 收藏集（数字藏品）没有 suit/detail：主题套装藏在集齐奖励 redeem 里，
@@ -1476,7 +1507,12 @@ ${filters(["综合排序", "销量", "最新"], 2)}
     favCat.onclick = () => {
       closeSearch();
       setDrawer(false);
-      if (favCat.getAttribute("aria-pressed") !== "true") restart("", "10", query.sort);
+      // 切换式：已在收藏页再点一次，直接退回进入收藏前的分类，不用重开收纳栏选
+      if (favCat.getAttribute("aria-pressed") === "true") restart("", lastGroup, query.sort);
+      else {
+        if (query.group !== "10") lastGroup = query.group;
+        restart("", "10", query.sort);
+      }
     };
     for (const row of [categories, sort]) {
       for (const button of row.children) {
@@ -1484,7 +1520,7 @@ ${filters(["综合排序", "销量", "最新"], 2)}
           closeSearch();
           if (row === categories) setDrawer(false);
           if (button.getAttribute("aria-pressed") === "true") return;
-          if (row === categories) restart("", button.value, query.sort);
+          if (row === categories) { lastGroup = button.value; restart("", button.value, query.sort); }
           else restart("", query.group, button.value);
         };
       }
@@ -1492,6 +1528,7 @@ ${filters(["综合排序", "销量", "最新"], 2)}
     retry.onclick = load;
     window.addEventListener("scroll", checkBottom, { passive: true });
     window.addEventListener("resize", checkBottom);
+    healCurrentSplashes();
     restart("", "0", "2"); // 默认最新：官方接口实时拉，最新装扮排最前
   </script>
 </body>
@@ -1617,6 +1654,25 @@ function main() {
 		};
 		if (cached) finish(cached);
 		else garbGet(`/x/garb/v2/mall/suit/detail?item_id=${itemId}`, body => finish(body && body.code === 0 ? body : null));
+		return;
+	}
+	if (pathname === "/bilibiliEx/skin/splash-meta") {
+		let payload = null;
+		try { payload = JSON.parse($request.body || "{}"); } catch {}
+		const skin = readSkin();
+		if (!skin || Number(payload && payload.item_id) !== Number(skin.item_id) || !Array.isArray(payload.splashes)) {
+			reply(400, "application/json", JSON.stringify({ ok: false }));
+			return;
+		}
+		const splashes = payload.splashes.filter(x => x && typeof x.url === "string" && /^https:\/\//.test(x.url) && /^[a-f0-9]{32}$/i.test(x.hash || "") && Number(x.size) > 0)
+			.slice(0, 12).map(x => ({ url: String(x.url).slice(0, 500), hash: String(x.hash).toLowerCase(), size: Number(x.size), name: typeof x.name === "string" ? x.name.slice(0, 80) : skin.name }));
+		if (!splashes.length) {
+			reply(400, "application/json", JSON.stringify({ ok: false }));
+			return;
+		}
+		skin.splashes = splashes;
+		const ok = $persistentStore.write(JSON.stringify(skin), SKIN_KEY) !== false;
+		reply(ok ? 200 : 500, "application/json", JSON.stringify({ ok }));
 		return;
 	}
 	if (pathname === "/bilibiliEx/skin/favorite") {
