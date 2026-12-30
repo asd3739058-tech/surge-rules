@@ -482,7 +482,7 @@ ${groupsHtml}
 }
 
 function garbGet(path, done) {
-	$httpClient.get({ url: "https://api.bilibili.com" + path, headers: { "User-Agent": "Mozilla/5.0" }, timeout: 10, policy: "DIRECT" }, (error, response, data) => {
+	$httpClient.get({ url: "https://api.bilibili.com" + path + (path.includes("?") ? "&" : "?") + "_ts=" + Date.now(), headers: { "User-Agent": "Mozilla/5.0" }, timeout: 10, policy: "DIRECT" }, (error, response, data) => {
 		if (error || !response || response.status !== 200) {
 			done(null);
 			return;
@@ -587,7 +587,7 @@ function trimDetail(detail) {
 
 function renderSkinPage() {
 	const skin = readSkin();
-	const filters = labels => labels.map((label, index) => `        <button type="button" value="${index}" aria-pressed="${index === 0}">${label}</button>`).join("\n");
+	const filters = (labels, active = 0) => labels.map((label, index) => `        <button type="button" value="${index}" aria-pressed="${index === active}">${label}</button>`).join("\n");
 	return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -852,7 +852,7 @@ function renderSkinPage() {
 ${filters(["全部", "游戏", "虚拟", "原创", "动画", "影视综", "自有IP", "赛事", "娱乐"])}
       </div>
       <div class="sort" id="sort" role="group" aria-label="排序">
-${filters(["综合排序", "销量", "最新"])}
+${filters(["综合排序", "销量", "最新"], 2)}
       </div>
     </header>
     <div class="grid" id="grid" aria-label="皮肤套装"></div>
@@ -953,7 +953,7 @@ ${filters(["综合排序", "销量", "最新"])}
       try {
         // 直连 api.bilibili.com（CORS 已允许 app.bilibili.com 源），
         // 绕开 Surge 脚本内 $httpClient 回调不触发导致皮肤页一直加载中。
-        const response = await fetch("https://api.bilibili.com/x/garb/v2/mall/suit/detail?item_id=" + item.item_id);
+        const response = await fetch("https://api.bilibili.com/x/garb/v2/mall/suit/detail?item_id=" + item.item_id + "&_ts=" + Date.now(), { cache: "no-store" });
         const detail = await response.json();
         const skins = detail && detail.code === 0 && detail.data && detail.data.suit_items ? (Array.isArray(detail.data.suit_items.skin) ? detail.data.suit_items.skin : [detail.data.suit_items.skin]) : null;
         if (skins) {
@@ -1054,11 +1054,11 @@ ${filters(["综合排序", "销量", "最新"])}
       state.loading = true;
       retry.hidden = true;
       statusText.textContent = "加载中…";
-      const url = state.keyword
+      const url = (state.keyword
         ? "https://api.bilibili.com/x/garb/v2/mall/home/search?key_word=" + encodeURIComponent(state.keyword) + "&ps=20&pn=" + state.page
-        : "https://api.bilibili.com/x/garb/vas/goods/list?anchor_id=" + encodeURIComponent(state.anchor) + "&ps=20&biz_type=1&group_id_v2=" + state.group + "&sort_type=" + state.sort;
+        : "https://api.bilibili.com/x/garb/vas/goods/list?anchor_id=" + encodeURIComponent(state.anchor) + "&ps=20&biz_type=1&group_id_v2=" + state.group + "&sort_type=" + state.sort) + "&_ts=" + Date.now();
       try {
-        const response = await fetch(url);
+        const response = await fetch(url, { cache: "no-store" });
         const body = await response.json();
         const result = body && body.code === 0 && body.data ? (state.keyword
           ? { ok: true, items: (Array.isArray(body.data.list) ? body.data.list : []).filter(item => item && item.part_id === 6 && item.item_id && item.name).map(item => ({ item_id: item.item_id, name: item.name, cover: (item.properties && item.properties.image_cover) || "" })) }
@@ -1142,7 +1142,7 @@ ${filters(["综合排序", "销量", "最新"])}
     retry.onclick = load;
     window.addEventListener("scroll", checkBottom, { passive: true });
     window.addEventListener("resize", checkBottom);
-    restart("", "0", "0");
+    restart("", "0", "2"); // 默认最新：官方接口实时拉，最新装扮排最前
   </script>
 </body>
 </html>`;
