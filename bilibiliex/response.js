@@ -751,12 +751,13 @@ function runAdblockResponse(url) {
 							const edited = editMessage(sub, 2, relate => {
 								const orig = relate.filter(item => item.no === 2 && item.wt === 2);
 								if (!orig.length) return relate;
+								console.log(`bilibiliEx view tab card types: ${orig.map(item => getVarint(parseFields(item.value), 1)).join(",")}`);
 								const kept = orig.map(item => {
 									const card = parseFields(item.value);
 									if (getVarint(card, 1) !== 28) return item;
 									const cleaned = editMessage(card, 22, list => filterRepeated(list, 1, entry => !isUnifiedRelateAd(entry)));
 									return cleaned === card ? item : { no: item.no, wt: 2, value: serializeFields(cleaned) };
-								}).filter(item => ![18, 29, 55].includes(getVarint(parseFields(item.value), 1)));
+								}).filter(item => { const card = parseFields(item.value); const type = getVarint(card, 1); return ![18, 29, 55].includes(type) && (type === 28 || !deepTextHasAd(card, 0)); });
 								return kept.length === orig.length && kept.every((item, index) => item === orig[index])
 									? relate
 									: [...removeFields(relate, 2), ...kept];
