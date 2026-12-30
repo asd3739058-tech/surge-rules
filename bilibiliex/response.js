@@ -425,7 +425,10 @@ function runAdblockResponse(url) {
 	const GRPC_HOSTS = ["grpc.bilibili.com", "grpc.biliapi.net", "app.biliapi.net", "app.bilibili.com", "app.biliapi.com"];
 	const COMMERCIAL_URL = /https?:\/\/(?:b23\.tv\/(?:cm|mall)|cm\.bilibili\.com\/ad-showcase-h5\/?#\/goods-select)/i;
 
-	const RELATE_AD_TEXT = /红果短剧|红果免费|创作推广|立即下载|cm\.bilibili\.com|b23\.tv\/cm/i;
+	// 强特征：播放页广告卡副标题固定格式“广告·57播放”，标题只有“红果”二字，
+	// 旧正则“红果短剧|红果免费”漏网（2026-12-30 实机三例）。不用裸“广告/红果”，
+	// 只认“广告·<数字>播放”或“红果+(广告|短剧|下载|免费)”组合，防误杀简介。
+	const RELATE_AD_TEXT = /广告\s*[·・•]\s*[\d.]+\s*万?\s*播放|红果[^]{0,24}(?:广告|短剧|下载|免费)|创作推广|立即下载|cm\.bilibili\.com|b23\.tv\/cm/i;
 	function deepTextHasAd(fields, depth) {
 		if (depth > 6) return false;
 		for (const field of fields) {
@@ -438,6 +441,24 @@ function runAdblockResponse(url) {
 			}
 		}
 		return false;
+	}
+	function extractDeepText(fields, depth, out) {
+		out = out || [];
+		if (depth > 6 || out.join(" ").length > 4000) return out;
+		for (const field of fields) {
+			if (field.wt !== 2 || !field.value || field.value.length > 20000) continue;
+			try {
+				const text = textDecoder.decode(field.value);
+				if (/[\u4e00-\u9fff]/.test(text) && text.length < 500) out.push(text);
+			} catch {}
+			if (field.value.length > 2) {
+				try { extractDeepText(parseFields(field.value), depth + 1, out); } catch {}
+			}
+		}
+		return out;
+	}
+	function recordViewDiag(tag, diag) {
+		try { $persistentStore.write(JSON.stringify({ ts: Date.now(), ...diag }), "BiliBiliEx.ViewDiag." + tag); } catch {}
 	}
 
 	function isLegacyRelateAd(item) {
@@ -734,6 +755,19 @@ function runAdblockResponse(url) {
 					fields = parseFields(rawBody);
 					if (settings.cdnOptimize) fields = optimizePreload(fields, host);
 					fields = removeFields(fields, 7);
+					{
+						// 广告卡在播放器下方、tab 上方，可能不在 tab relate 内而在顶层
+						// supplement/cm 类字段。核心字段白名单保护，其余 wt2 命中强特征删。
+						const VIEW_TOP_KEEP = [1, 2, 3, 4, 5, 8, 9, 10];
+						const topDiag = fields.filter(f => f.wt === 2).map(f => {
+							const hit = deepTextHasAd([f], 0);
+							return { no: f.no, len: f.value.length, hit, sample: hit ? extractDeepText([f], 0).join(" | ").slice(0, 120) : "" };
+						});
+						const beforeTop = fields.length;
+						fields = fields.filter(f => VIEW_TOP_KEEP.includes(f.no) || f.wt !== 2 || !deepTextHasAd([f], 0));
+						if (fields.length !== beforeTop) changeCount++;
+						recordViewDiag("View", { top: topDiag });
+					}
 					const playerIcon = settings.unlockPaidGarment ? playerIconFields() : null;
 					if (playerIcon) {
 						fields = editMessage(fields, 1, viewBase => editMessage(viewBase, 5, config => [
@@ -741,12 +775,10 @@ function runAdblockResponse(url) {
 							{ no: 2, wt: 2, value: serializeFields(playerIcon) },
 						]));
 					}
-					let firstTab = true;
 					fields = editMessage(fields, 5, tab => {
 						let changed = false;
 						const out = tab.map(field => {
-							if (field.no !== 1 || field.wt !== 2 || !firstTab) return field;
-							firstTab = false;
+							if (field.no !== 1 || field.wt !== 2) return field;
 							const sub = parseFields(field.value);
 							const edited = editMessage(sub, 2, relate => {
 								const orig = relate.filter(item => item.no === 2 && item.wt === 2);
@@ -774,10 +806,15 @@ function runAdblockResponse(url) {
 					fields = parseFields(rawBody);
 					if (settings.cdnOptimize) fields = optimizePreload(fields, host);
 					fields = removeFields(fields, 1);
-					fields = editMessage(fields, 2, list => editRepeated(list, 1, card =>
-						getVarint(card, 1) === 28 && hasField(card, 22)
-							? editMessage(card, 22, relate => filterRepeated(relate, 1, entry => !isUnifiedRelateAd(entry)))
-							: card));
+					fields = editMessage(fields, 2, list => {
+						const cards = list.filter(f => f.no === 1 && f.wt === 2);
+						recordViewDiag("AIRelateAsync", { cards: cards.map(f => { const c = parseFields(f.value); const hit = deepTextHasAd(c, 0); return { type: getVarint(c, 1), hit, sample: hit ? extractDeepText(c, 0).join(" | ").slice(0, 120) : "" }; }) });
+						const edited = editRepeated(list, 1, card =>
+							getVarint(card, 1) === 28 && hasField(card, 22)
+								? editMessage(card, 22, relate => filterRepeated(relate, 1, entry => !isUnifiedRelateAd(entry)))
+								: card);
+						return filterRepeated(edited, 1, card => getVarint(card, 1) === 28 || !deepTextHasAd(card, 0));
+					});
 					return fields;
 				}
 				if (method === "RelatesFeed") {
