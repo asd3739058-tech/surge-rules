@@ -849,8 +849,14 @@ function runAdblockResponse(url) {
 	if (storedSettings) applyGrpcSettings(settings, JSON.parse(storedSettings));
 
 	const contentType = ($response.headers?.["Content-Type"] ?? $response.headers?.["content-type"])?.split(";")?.[0];
-	if (contentType !== "application/grpc" && contentType !== "application/grpc+proto") return $done({});
-	if (!GRPC_HOSTS.includes(url.hostname)) return $done({});
+	if (contentType !== "application/grpc" && contentType !== "application/grpc+proto") {
+		console.log(`bilibiliEx grpc skip content-type=${contentType} host=${url.hostname} path=${url.pathname}`);
+		return $done({});
+	}
+	if (!GRPC_HOSTS.includes(url.hostname)) {
+		console.log(`bilibiliEx grpc skip host=${url.hostname} path=${url.pathname}`);
+		return $done({});
+	}
 
 	const [service, method] = url.pathname.split("/").filter(Boolean);
 	if (!settings.cdnOptimize) {
@@ -863,6 +869,7 @@ function runAdblockResponse(url) {
 	if (!body) return $done({});
 	changeCount = 0;
 	body = processGrpc(body, settings, service, method);
+	console.log(`bilibiliEx grpc ${service}/${method} changes=${changeCount}`);
 	if (!changeCount || !Array.isArray(body)) return $done({});
 	const framed = serializeFields(body, 5);
 	new DataView(framed.buffer).setUint32(1, framed.length - 5, false);
@@ -1019,11 +1026,48 @@ function fixTopButtons(data) {
 	return changed;
 }
 
+function isPromotedFeedItem(item) {
+	// 创作推广/会员购/App Store 卡有时伪装成普通 av 视频卡：
+	// card_goto=av、small_cover_v2、无 ad_info/is_ad，只剩角标文案可识别。
+	// 原先靠 Walvez 补充脚本按角标过滤，但 Surge 同一请求只跑第一个
+	// http-response 脚本，bilibili-feed 先命中后补充脚本不再执行，故并入此处。
+	const texts = [];
+	const collect = value => {
+		if (value == null) return;
+		if (typeof value === "string") { if (value) texts.push(value); return; }
+		if (Array.isArray(value)) { for (const entry of value) collect(entry); return; }
+		if (typeof value === "object") {
+			for (const key of ["text", "title", "desc", "name", "label"]) {
+				if (typeof value[key] === "string" && value[key]) texts.push(value[key]);
+			}
+		}
+	};
+	collect(item.desc);
+	collect(item.desc_button);
+	collect(item.cover_right_text);
+	collect(item.goto_icon);
+	collect(item.badges);
+	collect(item.badge);
+	if (item.ad_info && typeof item.ad_info === "object") collect(item.ad_info.creative_content);
+	const joined = texts.join(" ");
+	return ["创作推广", "会员购", "App Store", "立即探索"].some(badge => joined.includes(badge));
+}
+
 function fixFeed(data, settings, isStory) {
 	if (!Array.isArray(data.items)) return false;
 	const host = PCDN_HOSTS[settings.pcdnHost] || PCDN_HOSTS[0];
 	if (isStory) {
-		let changed = false;
+		const beforeStory = data.items.length;
+		data.items = data.items.filter(item => {
+			if (!item || typeof item !== "object") return true;
+			const cardType = typeof item.card_type === "string" ? item.card_type : "";
+			const cardGoto = typeof item.card_goto === "string" ? item.card_goto : "";
+			return !(cardType.startsWith("cm_") || cardGoto.startsWith("ad_") || cardGoto.startsWith("vertical_ad") ||
+				item.goto === "ad" || item.is_ad === true || item.is_ad === 1 || item.is_ad === "1" ||
+				item.ad_info || item.banner_item || isPromotedFeedItem(item));
+		});
+		let changed = data.items.length !== beforeStory;
+		if (changed) console.log(`bilibiliEx feed/story: ${beforeStory} -> ${data.items.length}`);
 		if (settings.cdnOptimize) {
 			for (const item of data.items) {
 				if (!item || typeof item.uri !== "string") continue;
@@ -1040,6 +1084,7 @@ function fixFeed(data, settings, isStory) {
 	data.items = data.items.filter(item => {
 		if (!item || typeof item !== "object") return !settings.feedVideoOnly;
 		if (settings.hideFeedVertical && item.goto === "vertical_av") return false;
+		if (isPromotedFeedItem(item)) return false;
 		if (settings.feedVideoOnly) {
 			return !item.banner_item && !item.ad_info && item.goto !== "ad" && item.is_ad !== true && item.is_ad !== 1 && item.is_ad !== "1" &&
 				item.card_goto === "av" &&
@@ -1049,9 +1094,10 @@ function fixFeed(data, settings, isStory) {
 		const cardGoto = typeof item.card_goto === "string" ? item.card_goto : "";
 		if (["banner_v8", "banner_ipad_v8"].includes(cardType) && cardGoto === "banner") return false;
 		if (cardType === "small_cover_v10" && cardGoto === "game") return false;
-		return !(cardType.startsWith("cm_") || cardGoto.startsWith("ad_") || item.goto === "ad" || item.is_ad === true || item.is_ad === 1 || item.is_ad === "1");
+		return !(cardType.startsWith("cm_") || cardGoto.startsWith("ad_") || item.goto === "ad" || item.is_ad === true || item.is_ad === 1 || item.is_ad === "1" || item.ad_info || item.banner_item);
 	});
 	let changed = data.items.length !== before;
+	if (changed) console.log(`bilibiliEx feed: ${before} -> ${data.items.length}`);
 	if (settings.cdnOptimize) {
 		for (const item of data.items) {
 			if (!item || typeof item.uri !== "string") continue;
