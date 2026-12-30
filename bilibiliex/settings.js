@@ -660,8 +660,30 @@ function readThemeHistory() {
 	return history;
 }
 
+const FAVORITES_KEY = "BiliBiliEx.Favorites";
+function sanitizeFavorite(item) {
+	if (!item || !Number(item.item_id) || !item.name) return null;
+	const out = {
+		item_id: Number(item.item_id),
+		name: String(item.name).slice(0, 80),
+		cover: typeof item.cover === "string" ? item.cover.slice(0, 500) : "",
+	};
+	if (item.kind === "dlc" || item.kind === "cached") out.kind = item.kind;
+	if (Number(item.lottery_id)) out.lottery_id = Number(item.lottery_id);
+	if (Array.isArray(item.benefit_ids)) out.benefit_ids = item.benefit_ids.map(String).filter(Boolean).slice(0, 20);
+	if (Array.isArray(item.splashes)) out.splashes = item.splashes.filter(x => x && x.url).slice(0, 12).map(x => ({ url: String(x.url).slice(0, 500), hash: x.hash || "", size: Number(x.size) || 0, name: x.name || out.name }));
+	return out;
+}
+function readFavorites() {
+	try {
+		const list = JSON.parse($persistentStore.read(FAVORITES_KEY) || "[]");
+		return Array.isArray(list) ? list.map(sanitizeFavorite).filter(Boolean).slice(0, 200) : [];
+	} catch { return []; }
+}
+
 function renderSkinPage() {
 	const skin = readSkin();
+	const favorites = readFavorites();
 	const cachedThemes = [...ACTIVITY_SUITS, ...readThemeHistory().filter(item => !ACTIVITY_SUITS.some(suit => suit.item_id === Number(item.item_id)))];
 	const filters = (labels, active = 0) => labels.map((label, index) => `        <button type="button" value="${index}" aria-pressed="${index === active}">${label}</button>`).join("\n");
 	return `<!DOCTYPE html>
@@ -812,6 +834,8 @@ function renderSkinPage() {
     }
     .item[aria-pressed="true"]::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--ice); border-radius: inherit; }
     .item[aria-pressed="true"] .caption { background: var(--ice); color: #142e42; font-weight: 600; }
+    .fav { position: absolute; z-index: 2; top: 8px; right: 8px; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: rgba(16,18,21,.45); color: #fff; font-size: 19px; line-height: 1; }
+    .fav.on { color: #ffc93c; }
     .item[aria-pressed="true"] .caption::after {
       content: "";
       flex: none;
@@ -925,7 +949,7 @@ function renderSkinPage() {
         <button type="button" id="reset">恢复默认</button>
       </div>
       <div class="categories" id="categories" role="group" aria-label="分类">
-${filters(["全部", "游戏", "虚拟", "原创", "动画", "影视综", "自有IP", "赛事", "娱乐", "收藏集"])}
+${filters(["全部", "游戏", "虚拟", "原创", "动画", "影视综", "自有IP", "赛事", "娱乐", "收藏集", "我的收藏"])}
       </div>
       <div class="sort" id="sort" role="group" aria-label="排序">
 ${filters(["综合排序", "销量", "最新"], 2)}
@@ -969,6 +993,7 @@ ${filters(["综合排序", "销量", "最新"], 2)}
     const retry = byId("retry");
     const statusText = byId("status");
     const cachedThemes = ${JSON.stringify(cachedThemes)};
+    let favorites = ${JSON.stringify(favorites)};
     let currentId = ${skin ? Number(skin.item_id) || 0 : 0};
     let currentMode = ${JSON.stringify(skin && skin.user_equip && skin.user_equip.data ? skin.user_equip.data.color_mode || "" : "")};
     let pending = null;
@@ -1226,14 +1251,34 @@ ${filters(["综合排序", "销量", "最新"], 2)}
       }
     };
 
+    const favKey = item => (item.kind || "suit") + ":" + item.item_id;
+    const isFav = item => favorites.some(fav => favKey(fav) === favKey(item));
+    async function toggleFav(item, star) {
+      const on = !isFav(item);
+      favorites = on ? [{ item_id: item.item_id, kind: item.kind, lottery_id: item.lottery_id, name: item.name, cover: item.cover, benefit_ids: item.benefit_ids, splashes: item.splashes }, ...favorites] : favorites.filter(fav => favKey(fav) !== favKey(item));
+      grid.querySelectorAll(".fav").forEach(el => { if (el.dataset.key === favKey(item)) { el.textContent = on ? "★" : "☆"; el.classList.toggle("on", on); } });
+      if (!on && query && query.group === "10" && !query.keyword && star) star.closest(".item").remove();
+      toast(on ? "已收藏" : "已取消收藏");
+      try {
+        const response = await fetch("/bilibiliEx/skin/favorite", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ item, favorite: on }) });
+        const result = await response.json();
+        if (!result.ok) throw new Error();
+        if (Array.isArray(result.favorites)) favorites = result.favorites;
+      } catch { toast("收藏保存失败"); }
+    }
     function render(item) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "item";
       button.dataset.id = item.item_id;
-      button.innerHTML = '<span class="cover"></span><span class="caption"><span class="clip"></span></span>';
+      button.innerHTML = '<span class="cover"></span><span class="caption"><span class="clip"></span></span><span class="fav" role="button" aria-label="收藏"></span>';
       cover(button.firstElementChild, item.cover);
       button.querySelector(".clip").textContent = item.name;
+      const star = button.querySelector(".fav");
+      star.dataset.key = favKey(item);
+      star.textContent = isFav(item) ? "★" : "☆";
+      star.classList.toggle("on", isFav(item));
+      star.onclick = event => { event.stopPropagation(); toggleFav(item, star); };
       button.onclick = () => choose(item);
       mark(button);
       grid.appendChild(button);
@@ -1278,6 +1323,17 @@ ${filters(["综合排序", "销量", "最新"], 2)}
       retry.hidden = true;
       statusText.textContent = "加载中…";
       try {
+        if (!state.keyword && state.group === "10") {
+          for (const item of favorites) {
+            const dedupe = favKey(item);
+            if (state.ids.has(dedupe)) continue;
+            state.ids.add(dedupe);
+            render(item);
+          }
+          state.done = true;
+          statusText.textContent = favorites.length ? "已经到底了" : "还没有收藏，点卡片右上角 ☆ 收藏";
+          return;
+        }
         if (state.keyword) {
           const norm = text => String(text || "").toLowerCase().replace(/[\s・·\-—_]/g, "");
           const key = norm(state.keyword);
@@ -1349,9 +1405,17 @@ ${filters(["综合排序", "销量", "最新"], 2)}
     function restart(value, group, order) {
       query = { keyword: value, group, sort: order, page: 1, anchor: "", anchors: new Set(), ids: new Set(), loading: false, done: false };
       grid.textContent = "";
-      // 限定套官方搜索缺失：之前缓存的那套命中关键词时置顶
-      if (value) for (const cachedTheme of cachedThemes) {
-        if (!cachedTheme.name.includes(value)) continue;
+      // 限定套官方搜索缺失：活动6套/缓存/收藏命中关键词时置顶（归一化匹配）
+      const normName = text => String(text || "").toLowerCase().replace(/[\s・·\-—_]/g, "");
+      if (value) for (const cachedTheme of [...favorites, ...cachedThemes]) {
+        if (!normName(cachedTheme.name).includes(normName(value)) && String(cachedTheme.item_id) !== value) continue;
+        const key = (cachedTheme.kind || "suit") + ":" + cachedTheme.item_id;
+        if (query.ids.has(key)) continue;
+        query.ids.add(key);
+        render(cachedTheme);
+      }
+      // 全部页置顶活动限定6套，免得搜不到又找不到入口
+      if (!value && group === "0") for (const cachedTheme of cachedThemes.slice(0, 6)) {
         const key = (cachedTheme.kind || "suit") + ":" + cachedTheme.item_id;
         if (query.ids.has(key)) continue;
         query.ids.add(key);
@@ -1531,6 +1595,21 @@ function main() {
 		};
 		if (cached) finish(cached);
 		else garbGet(`/x/garb/v2/mall/suit/detail?item_id=${itemId}`, body => finish(body && body.code === 0 ? body : null));
+		return;
+	}
+	if (pathname === "/bilibiliEx/skin/favorite") {
+		let payload = null;
+		try { payload = JSON.parse($request.body || "{}"); } catch {}
+		const item = sanitizeFavorite(payload && payload.item);
+		if (!item) {
+			reply(400, "application/json", JSON.stringify({ ok: false }));
+			return;
+		}
+		const key = (item.kind || "suit") + ":" + item.item_id;
+		let favorites = readFavorites().filter(fav => ((fav.kind || "suit") + ":" + fav.item_id) !== key);
+		if (payload.favorite) favorites = [item, ...favorites].slice(0, 200);
+		const ok = $persistentStore.write(JSON.stringify(favorites), FAVORITES_KEY) !== false;
+		reply(ok ? 200 : 500, "application/json", JSON.stringify({ ok, favorites }));
 		return;
 	}
 	if (pathname === "/bilibiliEx/skin/reset") {
