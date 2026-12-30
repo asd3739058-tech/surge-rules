@@ -1270,6 +1270,12 @@ ${filters(["综合排序", "销量", "最新"], 2)}
         query.ids.add((cachedTheme.kind || "suit") + ":" + cachedTheme.item_id);
         render(cachedTheme);
       }
+      // 活动限定装扮搜索接口不索引，但有套装 ID 时 detail 接口免登录可拉
+      if (/^\d{5,}$/.test(value)) {
+        const byIdItem = { item_id: Number(value), name: "套装 ID " + value, cover: "" };
+        query.ids.add("suit:" + byIdItem.item_id);
+        render(byIdItem);
+      }
       for (const button of categories.children) button.setAttribute("aria-pressed", !value && button.value === group);
       for (const button of sort.children) button.setAttribute("aria-pressed", !value && button.value === order);
       window.scrollTo(0, 0);
