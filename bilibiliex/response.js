@@ -1287,34 +1287,7 @@ function wipeSplashBrand(body) {
 	return body;
 }
 
-function probeSplashMeta(url) {
-	return new Promise(resolve => {
-		let settled = false;
-		const finish = value => {
-			if (settled) return;
-			settled = true;
-			resolve(value);
-		};
-		if (typeof setTimeout === "function") setTimeout(() => finish(null), 3000);
-		try {
-			$httpClient.get({ url, headers: { Range: "bytes=0-0", "User-Agent": "Mozilla/5.0" }, timeout: 3 }, (error, response) => {
-				if (error || !response || !response.headers) return finish(null);
-				const headers = {};
-				for (const key of Object.keys(response.headers)) headers[key.toLowerCase()] = response.headers[key];
-				let hash = String(headers.etag || headers["content-md5"] || "").replace(/["']/g, "").trim().toLowerCase();
-				if (!/^[a-f0-9]{32}$/.test(hash)) hash = "";
-				let size = 0;
-				const range = String(headers["content-range"] || "").match(/\/(\d+)/);
-				if (range) size = Number(range[1]) || 0;
-				finish(hash || size ? { hash, size } : null);
-			});
-		} catch {
-			finish(null);
-		}
-	});
-}
-
-async function handleSplashBrand() {
+function handleSplashBrand() {
 	let body = null;
 	try {
 		body = JSON.parse($response.body);
@@ -1335,36 +1308,19 @@ async function handleSplashBrand() {
 		$done({ body: JSON.stringify(wipeSplashBrand(body)) });
 		return;
 	}
-	// thumb_hash/size 缺失客户端校验会丢弃：Range 探测 ETag 补齐，带持久化缓存（neon 统筹建议）。
+	// thumb_hash/size 必须真实：size 在选肤时由皮肤页前端 HEAD 拿好存入 splashes，
+	// 这里只同步读 SplashMeta 缓存兜底。绝不在 http-response 脚本里 $httpClient 探测——
+	// Surge jsc 回调不触发，async 等待会让脚本永不 $done（logbook 只有开始无完成，开屏注入全丢）。
 	let cache = {};
 	try {
 		cache = JSON.parse($persistentStore.read("BiliBiliEx.SplashMeta") || "{}") || {};
 	} catch {}
-	let cacheChanged = false;
-	await Promise.all(images.map(async image => {
-		if (image.hash && image.size) return;
+	for (const image of images) {
 		const cached = cache[image.url];
-		if (cached && cached.hash) {
-			image.hash = cached.hash;
-			image.size = cached.size || image.size;
-			return;
+		if (cached) {
+			if (!image.hash && cached.hash) image.hash = cached.hash;
+			if (!image.size && cached.size) image.size = cached.size;
 		}
-		const meta = await probeSplashMeta(image.url);
-		if (meta) {
-			if (meta.hash && !image.hash) image.hash = meta.hash;
-			if (meta.size) image.size = meta.size;
-			if (image.hash) {
-				cache[image.url] = { hash: image.hash, size: image.size };
-				cacheChanged = true;
-			}
-		}
-	}));
-	if (cacheChanged) {
-		const keys = Object.keys(cache);
-		if (keys.length > 30) for (const key of keys.slice(0, keys.length - 25)) delete cache[key];
-		try {
-			$persistentStore.write(JSON.stringify(cache), "BiliBiliEx.SplashMeta");
-		} catch {}
 	}
 	// 未购买自选开屏时官方回 code:-400，强制 0 客户端才入库。
 	body.code = 0;
@@ -1415,6 +1371,9 @@ async function handleSplashBrand() {
 		force_show_times: 3,
 		show_hash: "999999",
 	}];
+	try {
+		$persistentStore.write(JSON.stringify({ time: Date.now(), name: themeName, images: brandItems.map(item => ({ id: item.id, hash: item.thumb_hash, size: item.thumb_size })) }), "BiliBiliEx.SplashDiag");
+	} catch {}
 	$done({ body: JSON.stringify(body) });
 }
 

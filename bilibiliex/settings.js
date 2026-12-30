@@ -971,6 +971,24 @@ ${filters(["综合排序", "销量", "最新"], 2)}
       return body && body.code === 0 ? body.data : null;
     }
 
+
+    // 开屏图真实 size/hash：选肤时前端 HEAD 拿（hdslb CORS 暴露 Content-Length），
+    // 存进 splashes。response 脚本只同步注入，不做 $httpClient 探测（回调不触发会挂死）。
+    async function enrichSplashes(splashes) {
+      if (!Array.isArray(splashes)) return splashes;
+      await Promise.all(splashes.map(async splash => {
+        if (splash.size && splash.hash) return;
+        try {
+          const response = await fetch(splash.url, { method: "HEAD", cache: "no-store" });
+          const length = Number(response.headers.get("content-length")) || 0;
+          const etag = String(response.headers.get("etag") || "").replace(/["']/g, "").trim().toLowerCase();
+          if (length) splash.size = length;
+          if (!splash.hash && /^[a-f0-9]{32}$/.test(etag)) splash.hash = etag;
+        } catch {}
+      }));
+      return splashes;
+    }
+
     // 收藏集（数字藏品）没有 suit/detail：主题套装藏在集齐奖励 redeem 里，
     // 子项逐个走 benefit 接口（免登录，part 参数必填）组装成等价 detail。
     async function probeDlc(item) {
@@ -1023,7 +1041,7 @@ ${filters(["综合排序", "销量", "最新"], 2)}
           else if (data.part_id === 10 && data.properties.loading_url) suitItems.loading.push(entry);
           else if (data.part_id === 11) suitItems.play_icon.push({ item_id: data.item_id, name: data.name, properties: { icon: data.properties.static_icon_image || "", drag_icon: data.properties.squared_image || "", drag_left_png: data.properties.drag_left_png || "", middle_png: data.properties.middle_png || "", drag_right_png: data.properties.drag_right_png || "" } });
         }
-        if (suitItems.skin.length) return { code: 0, data: { item_id: item.item_id, kind: "dlc", name: item.name, suit_items: suitItems, splashes: splashes.length ? splashes : null } };
+        if (suitItems.skin.length) return { code: 0, data: { item_id: item.item_id, kind: "dlc", name: item.name, suit_items: suitItems, splashes: splashes.length ? await enrichSplashes(splashes) : null } };
       }
       return null;
     }
@@ -1053,6 +1071,11 @@ ${filters(["综合排序", "销量", "最新"], 2)}
         const detail = await response.json();
         const skins = detail && detail.code === 0 && detail.data && detail.data.suit_items ? (Array.isArray(detail.data.suit_items.skin) ? detail.data.suit_items.skin : [detail.data.suit_items.skin]) : null;
         if (skins) {
+          const spaceBg = Array.isArray(detail.data.suit_items.space_bg) ? detail.data.suit_items.space_bg[0] : detail.data.suit_items.space_bg;
+          const properties = spaceBg && spaceBg.properties ? spaceBg.properties : {};
+          const splashes = [];
+          for (let i = 1; i <= 12; i++) if (properties["image" + i + "_portrait"]) splashes.push({ url: properties["image" + i + "_portrait"], hash: "", size: 0, name: detail.data.name || item.name });
+          if (splashes.length) detail.data.splashes = await enrichSplashes(splashes);
           const found = [...new Set(skins.map(entry => entry.properties && entry.properties.color_mode).filter(mode => mode === "light" || mode === "dark"))];
           modes = found.length === 2 ? found : [];
           ok = true;
