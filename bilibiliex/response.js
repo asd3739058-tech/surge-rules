@@ -1230,14 +1230,32 @@ function fixMine(data, settings) {
 		changed = true;
 	}
 	if (settings.hideMineVip) {
-		// 开通大会员横幅有三代字段，只清 modular 时客户端会回退渲染旧字段，须全删。
+		// 诊断必须在改动前写：上一版删完才记，keys 里看不到被删字段，无法判断服务端下发了什么。
+		try {
+			const describe = value => value === null ? "null" : Array.isArray(value) ? "array" : typeof value === "object" ? Object.keys(value).slice(0, 12) : typeof value;
+			$persistentStore.write(JSON.stringify({
+				time: Date.now(),
+				keys: Object.keys(data).filter(key => /vip|banner|card|section/i.test(key)),
+				use_modular_vip_section: "use_modular_vip_section" in data ? data.use_modular_vip_section : "absent",
+				vip_type: data.vip_type,
+				vip_status: data.vip && typeof data.vip === "object" ? data.vip.status : undefined,
+				vip_section: "vip_section" in data ? describe(data.vip_section) : "absent",
+				vip_section_v2: "vip_section_v2" in data ? describe(data.vip_section_v2) : "absent",
+				modular_vip_section: "modular_vip_section" in data ? describe(data.modular_vip_section) : "absent",
+				sections: Array.isArray(data.sections_v2) ? data.sections_v2.map(section => ({ type: section && section.type, style: section && section.style, title: section && (section.title || section.name || ""), items: section && Array.isArray(section.items) ? section.items.map(item => item && (item.title || item.name || "")).slice(0, 12) : [] })) : [],
+			}), "BiliBiliEx.MineDiag");
+		} catch {}
+		// 对齐上游 nekosayax：置 null 而不是 delete 键。删键后横幅仍在，
+		// 疑似客户端把缺键当未下发、按 vip 状态本地合成默认横幅；null 是明确隐藏。
+		// 只处理服务端实际下发的键，不无中生有；use_modular_vip_section 不动，
+		// 改 false 可能强制回退旧版横幅逻辑。
 		for (const key of ["vip_section", "vip_section_v2", "modular_vip_section"]) {
-			if (key in data) { delete data[key]; changed = true; }
+			if (key in data && data[key] !== null) { data[key] = null; changed = true; }
 		}
 		const isVipBanner = item => {
 			if (!item || typeof item !== "object") return false;
 			const text = [item.title, item.name, item.text, item.desc, item.uri, item.jump_url, item.url].filter(value => typeof value === "string").join(" ");
-			return /开通大会员|大会员.*开通|vip.*banner|banner.*vip/i.test(text) || /bilibili:\/\/vip(\/|\?|$)/i.test(text);
+			return /开通大会员|開通大會員|大会员.*开通|大會員.*開通|了解更多权益|瞭解更多權益|vip.*banner|banner.*vip/i.test(text) || /bilibili:\/\/vip(\/|\?|$)/i.test(text);
 		};
 		for (const key of ["sections_v2", "ipad_upper_sections", "ipad_recommend_sections", "ipad_more_sections"]) {
 			if (!Array.isArray(data[key])) continue;
@@ -1253,13 +1271,6 @@ function fixMine(data, settings) {
 			});
 			if (data[key].length !== beforeCount) changed = true;
 		}
-		try {
-			$persistentStore.write(JSON.stringify({
-				time: Date.now(),
-				keys: Object.keys(data).filter(key => /vip|banner|section/i.test(key)),
-				sections: Array.isArray(data.sections_v2) ? data.sections_v2.map(section => ({ type: section && section.type, style: section && section.style, title: section && (section.title || section.name || ""), items: section && Array.isArray(section.items) ? section.items.map(item => item && (item.title || item.name || "")).slice(0, 12) : [] })) : [],
-			}), "BiliBiliEx.MineDiag");
-		} catch {}
 	}
 	if (!Array.isArray(data.sections_v2)) {
 		if (Array.isArray(data.ipad_more_sections)) {
