@@ -1,0 +1,83 @@
+#!name=美团精简（TomCatXue Surge 转换版）
+#!desc=净化开屏、底栏视频与小团、搜索热词、购物车推荐、我的页营销与单车福利广告；拦截 Shark/QUIC/HTTPDNS 逼回直连 HTTPS 让改写生效。基于 TomCatXue Loon 版 v1.2.0（美团 12.71.402 HAR 调优）转换，纯 Rule+Map Local+Body Rewrite jq 零 JS。单车清理与关闭 Shark 配置两开关默认全开。装前请先禁用旧的两份美团模块。
+#!author=nono, TomCatXue（Surge 转换）
+#!category=Surge去广告
+#!date=2027-01-01
+#!version=1.2.0-surge1
+
+[Rule]
+# Shark/QUIC/HTTPDNS 拦截：apimobile/feedguess/mop/mt-personalcenter/assistify 复用 Shark 通道，放开则 MITM 改写全部失效（原作者实测）。extended-matching 认 HTTPDNS IP 直连的 SNI；ddplus-quic 为 2027-01-01 Leo 实机抓到的 QUIC 域名，原版未含，转换时补入。
+DOMAIN,shark-mt.meituan.com,REJECT-NO-DROP,extended-matching,pre-matching
+DOMAIN,shark-default.meituan.com,REJECT-NO-DROP,extended-matching,pre-matching
+DOMAIN,shark-dp.meituan.com,REJECT-NO-DROP,extended-matching,pre-matching
+DOMAIN,shark-ps.meituan.com,REJECT-NO-DROP,extended-matching,pre-matching
+DOMAIN,shark-wm.sankuai.com,REJECT-NO-DROP,extended-matching,pre-matching
+DOMAIN,shark.dianping.com,REJECT-NO-DROP,extended-matching,pre-matching
+DOMAIN,mquic-mt.meituan.com,REJECT-NO-DROP,extended-matching,pre-matching
+DOMAIN,mads.meituan.com,REJECT-NO-DROP,extended-matching,pre-matching
+DOMAIN,httpdnsmultiapi.meituan.com,REJECT-NO-DROP,extended-matching,pre-matching
+DOMAIN,httpdnsmultiapivip.meituan.com,REJECT-NO-DROP,extended-matching,pre-matching
+DOMAIN,httpdns.meituan.com,REJECT-NO-DROP,extended-matching,pre-matching
+DOMAIN,httpdnsvip.meituan.com,REJECT-NO-DROP,extended-matching,pre-matching
+DOMAIN,dnspod.meituan.httpdns.qcloud.com,REJECT-NO-DROP,extended-matching,pre-matching
+DOMAIN,dnspod.meituan.httpdns.start.qcloud.com,REJECT-NO-DROP,extended-matching,pre-matching
+DOMAIN-KEYWORD,mquic-,REJECT-NO-DROP,extended-matching,pre-matching
+AND,((DOMAIN,w-quic.meituan.net,extended-matching),(PROTOCOL,QUIC)),REJECT-NO-DROP
+AND,((DOMAIN,s3plus-quic.meituan.net,extended-matching),(PROTOCOL,QUIC)),REJECT-NO-DROP
+AND,((DOMAIN,ddplus-quic.meituan.net,extended-matching),(PROTOCOL,QUIC)),REJECT-NO-DROP
+IP-CIDR,202.90.108.13/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR,202.90.110.46/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR,202.90.108.69/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR,202.90.110.45/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR,202.90.108.68/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR,202.90.110.48/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR,202.90.108.67/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR,202.90.110.36/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR,202.90.108.54/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR,202.90.108.55/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR,203.76.217.51/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR,203.76.217.53/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR,203.76.217.241/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR,203.76.217.243/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR,103.202.146.30/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR,103.202.146.49/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR,101.50.8.64/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR,103.63.160.64/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR,103.63.160.69/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR,103.37.155.77/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR,103.37.155.60/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR,111.230.0.200/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR,139.9.47.231/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR,121.37.4.167/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR,119.29.126.219/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR,106.55.217.56/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR,103.37.152.224/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR,119.29.48.215/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR,42.193.128.160/32,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR6,2405:1480:3000:303b::303b/128,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR6,2405:1480:1000:3::1e/128,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR6,2405:1480:1000:4::15/128,REJECT-NO-DROP,no-resolve,pre-matching
+IP-CIDR6,2402:4e00:40:40::2:373/128,REJECT-NO-DROP,no-resolve,pre-matching
+
+[Map Local]
+^https?:\/\/feedguess\.meituan\.com\/lycoris\/scene\/(?:gwc_feed1_2265|personalcenter_2154)(?:\?|$) data-type=base64 data="eyJjb2RlIjowLCJkYXRhIjpbXSwiYm90dG9tIjp0cnVlLCJzZXJ2ZXJJbmZvIjp7fSwiZXh0Ijp7ImZvcmJpZEJ5RXhwIjp0cnVlfX0=" status-code=200 header="Content-Type:application/json"
+^https?:\/\/mop\.meituan\.com\/api\/entryModule\/startupPicture data-type=base64 data="eyJzdGF0dXMiOjEsInJlc291cmNlc01hcCI6eyJzdGFydHVwUGljQXJlYSI6W119LCJyZXNvdXJjZSI6eyJzdGFydHVwUGljQXJlYSI6W119LCJkYXRhIjp7InJlc291cmNlc01hcCI6eyJzdGFydHVwUGljQXJlYSI6W119LCJyZXNvdXJjZSI6eyJzdGFydHVwUGljQXJlYSI6W119LCJtb2R1bGVFeHRNYXAiOnsic3RhcnR1cFBpY0FyZWEiOnsiZGF5U2hvd1RpbWUiOiIxIiwiaW1nU2hvd0ludGVydmFsIjoiNzIwMCJ9LCJnbG9iYWxGbGFnIjp7fSwicmVzb3VyY2VUcmFja2luZyI6e319fX0=" status-code=200 header="Content-Type:application/json"
+^https?:\/\/mop\.meituan\.com\/mop\/entry\/shoppingCartEntry data-type=base64 data="eyJzdGF0dXMiOjEsImpzb25SZXN1bHQiOiJ7fSIsIm1zZyI6bnVsbCwicmVzb3VyY2VzTWFwIjp7InRvcEJhbm5lckFyZWEiOltdfSwibW9kdWxlRXh0TWFwIjp7Imdsb2JhbEZsYWciOnt9LCJyZXNvdXJjZVRyYWNraW5nIjp7fX0sImRhdGEiOm51bGx9" status-code=200 header="Content-Type:application/json"
+^https?:\/\/apimobile\.meituan\.com\/group\/v1\/deal\/searchpage\/defaultword data-type=base64 data="eyJzZWFyY2hJbnRyb2R1Y2VSZXNwb25zZSI6eyJkZWZhdWx0V29yZFJlcyI6eyJkZWZhdWx0V29yZEl0ZW1zIjpbXSwiaW50ZXJ2YWwiOjQwMDAuMCwiZmlyc3RJbnRlcnZhbCI6MjAwMC4wfSwiSG90V29yZEluZm9zIjpbXSwiZ2xvYmFsSWQiOiIifX0=" status-code=200 header="Content-Type:application/json"
+^https:\/\/bike\.meituan\.com\/api\/v3\/recommend\/home\/v3(?:\?|$) data-type=base64 data="eyJjb2RlIjowLCJtZXNzYWdlIjpudWxsLCJyZXN1bHRDb2RlIjowLCJkYXRhIjp7Im1hcmtldGluZ1NhbGUiOm51bGwsImFkc0hvbWVCYW5uZXJTIjpbXSwiYWRzSG9tZUJhbm5lclByZW1pdW0iOltdLCJhZHNIb21lQmFubmVyRGFpbHkiOltdfX0=" status-code=200 header="Content-Type:application/json"
+^https:\/\/bike\.meituan\.com\/api\/ads-hermes\/dataflow\/ack(?:\?|$) data-type=base64 data="eyJjb2RlIjowLCJtZXNzYWdlIjoic3VjY2VzcyIsImRhdGEiOnt9fQ==" status-code=200 header="Content-Type:application/json"
+
+[Body Rewrite]
+http-response-jq ^https?:\/\/apimobile\.meituan\.com\/aggroup\/homepage\/(?:display|moduleRefreshV3) 'if (.data.modules?|type)=="array" then .data.modules |= map(select((type!="object") or ((.name as $n | ["indexSimplifiedPromotion","MTSkinChange"] | index($n)) == null))) else . end'
+http-response-jq ^https?:\/\/assistify\.meituan\.com\/assistant\/getAppClientHornConfig 'if (.data?|type)=="string" then (.data as $orig | .data = (try ($orig | fromjson | if (.skills|type)=="object" then .skills={} else . end | tojson) catch $orig)) else . end'
+http-response-jq ^https?:\/\/apimobile\.meituan\.com\/aggroup\/indexTab 'if (.data.resource.tabArea?|type)=="array" and ([.data.resource.tabArea[] | select(type=="object") | .tabName] | (index("homepage")!=null and index("mine")!=null)) then .data.resource.tabArea |= map(select((type!="object") or ((.tabName as $n | ["video","xiaotuan"] | index($n)) == null))) else . end'
+http-response-jq ^https?:\/\/mt-personalcenter\.meituan\.com\/usercenter\/display 'if (.children?|type)=="array" then .children |= map(select((type!="object") or ((.name as $n | ["mine_walletV3","mine_wallet","mine_serviceV3","mine_service","mine_cross_recommend"] | index($n)) == null))) else . end'
+http-response-jq ^https?:\/\/apimobile\.meituan\.com\/group\/v1\/deal\/searchpage\/hotword\/city\/divide\/hotrecommend\/ 'if (.data?|type)=="object" then .data |= ((if (.segmentsV2|type)=="array" then .segmentsV2 |= map(if (type=="object") and (.hotwordSegments|type)=="array" then (.hotwordSegments |= map(select((type!="object") or ((.pageName as $n | ["EntranceHotwordsV2Hotwords","EntranceHotwordsV2ContentCard"] | index($n)) == null)))) | select(.hotwordSegments|length>0) else . end) else . end) | (if (.aiSearchBubble|type)=="object" and (.aiSearchBubble.bubbleTexts|type)=="array" then .aiSearchBubble.bubbleTexts=[] else . end)) else . end'
+http-response-jq ^https:\/\/portal-portm\.meituan\.com\/horn_ios\/mergeRequest 'if (.waimai_channel.data.customer.shark_config?|type)=="object" then .waimai_channel.data.customer.shark_config.shark_switch=0 else . end'
+http-response-jq ^https:\/\/wmapi-mt\.meituan\.com\/mtapi\/v6\/appconfig\/update 'if (.data.shark_config?|type)=="object" then .data.shark_config.shark_switch=0 else . end'
+http-response-jq ^https:\/\/portal-portm\.meituan\.com\/horn\?(?:.*&)?from=bike_mp_config(?:&|$) 'if (.customer?|type)=="object" and (.customer.mmpRequestShark?|type)=="boolean" then .customer.mmpRequestShark=false else . end'
+http-response-jq ^https:\/\/portal-portm\.meituan\.com\/horn\/v1\/modules\/mall_wxapp_init_config 'if (.disAbleXXShark?|type)=="number" then .disAbleXXShark=1 else . end'
+http-response-jq ^https:\/\/dd\.meituan\.com\/config\/msc\/checkList 'if (.mscApps?|type)=="array" then .mscApps |= map(if (try (.basicInfo.extraConfig.targetPathPrefetch|type) catch null)=="object" then .basicInfo.extraConfig.targetPathPrefetch |= map_values(if (type=="object") and (.enableShark?|type)=="boolean" then .enableShark=false else . end) else . end) else . end'
+
+[MITM]
+hostname = %APPEND% apimobile.meituan.com, feedguess.meituan.com, mop.meituan.com, mt-personalcenter.meituan.com, assistify.meituan.com, bike.meituan.com, portal-portm.meituan.com, wmapi-mt.meituan.com, dd.meituan.com
