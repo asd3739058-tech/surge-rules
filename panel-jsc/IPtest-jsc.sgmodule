@@ -1,0 +1,11 @@
+#!name=IPtest（jsc版）
+#!desc=jsc引擎版，绕开webview卡死；超时10→30秒。原版IPtest装此版后禁用原版。
+#!category=网络检测
+#!arguments=Proxy:DIRECT,MarkIP:false
+#!arguments-desc=Proxy: 选择策略组,默认DIRECT | MarkIP: IP 打码(true/false),默认 false
+
+[Panel]
+IP-Pure-jsc = script-name=IPtest-jsc, title=IP 测试, content=刷新中…, style=info, update-interval=300
+
+[Script]
+IPtest-jsc = type=generic, timeout=30, engine=jsc, argument="{\"markip\":{{{MarkIP}}},\"policy\":\"{{{Proxy}}}\"}", script-path=https://raw.githubusercontent.com/Roddy-D/modules/refs/heads/main/iptest.js, script-update-interval=86400

@@ -1,0 +1,12 @@
+#!name=IP 纯净度（jsc版）
+#!desc=jsc引擎版，绕开webview卡死；超时10→30秒。装此版后禁用原版。
+#!category=网络检测
+#!arguments=Proxy:DIRECT,MarkIP:true
+#!arguments-desc=Proxy: 选择策略组或节点，默认 DIRECT | MarkIP: IP 打码(true/false)，默认 true
+#!system=ios
+
+[Panel]
+IP-Pure-jsc2 = script-name=IP-Pure-jsc, title=IP 纯净度, content=刷新中…, style=info, update-interval=300
+
+[Script]
+IP-Pure-jsc = type=generic, timeout=30, engine=jsc, argument=Proxy={{{Proxy}}}&MarkIP={{{MarkIP}}}, script-path=https://raw.githubusercontent.com/vfelix7/rule_module_script/master/surge/scripts/IP_Purity_Surge_Panel.js, script-update-interval=86400
